@@ -24,6 +24,9 @@ export async function OfficeHeader() {
         <Link href={`/${lang}/office/settings/mcp`} className="text-muted hover:text-foreground">
           {dict.office.mcp}
         </Link>
+        <Link href={`/${lang}/office/settings/github`} className="text-muted hover:text-foreground">
+          {dict.office.github}
+        </Link>
       </nav>
       <SignOutButton lang={lang} label={dict.common.signOut} />
     </SiteHeader>

@@ -1,5 +1,8 @@
 import {
   convertToModelMessages,
+  InvalidToolInputError,
+  NoSuchToolError,
+  ToolCallRepairError,
   createIdGenerator,
   isStepCount,
   streamText,
@@ -57,6 +60,9 @@ export async function runAgentTurn(o: TurnOptions): Promise<UIMessage[]> {
     originalMessages: o.history,
     generateMessageId: createIdGenerator({ prefix: "msg", size: 16 }),
     onError: (error) => {
+      // Un error de UNA llamada a herramienta (JSON mal formado, herramienta inexistente, fallo al ejecutarla)
+      // se devuelve al modelo para que corrija; no tumba el turno. Solo los errores del stream son fatales.
+      if (isToolCallError(error)) return toolErrorText(error);
       streamError = error;
       return "provider_error";
     },
@@ -70,6 +76,20 @@ export async function runAgentTurn(o: TurnOptions): Promise<UIMessage[]> {
   }
   if (streamError) throw streamError;
   return final;
+}
+
+export function isToolCallError(error: unknown): boolean {
+  return (
+    InvalidToolInputError.isInstance(error) ||
+    NoSuchToolError.isInstance(error) ||
+    ToolCallRepairError.isInstance(error) ||
+    (typeof error === "object" && error !== null && "toolCallId" in error)
+  );
+}
+
+export function toolErrorText(error: unknown): string {
+  const msg = error instanceof Error ? error.message : String(error);
+  return `Error en la llamada a la herramienta: ${msg.slice(0, 500)}`;
 }
 
 /** Texto plano de un mensaje (sin las partes de herramientas). */

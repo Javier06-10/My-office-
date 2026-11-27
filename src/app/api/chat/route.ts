@@ -19,6 +19,7 @@ import {
   replaceMessage,
 } from "@/lib/agents";
 import { applyApprovals, denyPending, pendingApprovalIds } from "@/lib/chat/approvals";
+import { isToolCallError, toolErrorText } from "@/lib/chat/run-turn";
 import { getOrgContext } from "@/lib/org-context";
 import { getLanguageModel, MissingCredentialError } from "@/lib/providers";
 
@@ -133,6 +134,8 @@ export async function POST(req: Request) {
         originalMessages: history,
         generateMessageId: createIdGenerator({ prefix: "msg", size: 16 }),
         onError: (error) => {
+          // Error de una llamada a herramienta: se le devuelve al modelo para que corrija.
+          if (isToolCallError(error)) return toolErrorText(error);
           // Al cliente solo le llega un código; el detalle (que puede incluir datos del proveedor) va al log.
           console.error("[chat] error del proveedor", { agentId: agent.id, provider: agent.provider, error });
           return "provider_error";

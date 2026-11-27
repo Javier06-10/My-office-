@@ -36,6 +36,13 @@
       "when": 1795816537175,
       "tag": "0004_fase4_apariencia",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795819212341,
+      "tag": "0005_fase5_github_workspace",
+      "breakpoints": true
     }
   ]
 }

@@ -26,7 +26,8 @@ export function defaultPlan(members: Member[], brief: string): PlannedStep[] {
   return members.slice(0, MAX_PLAN_STEPS).map((m) => ({
     agentId: m.agentId,
     title: m.role && m.role !== m.name ? `${m.role}: ${m.name}` : m.name,
-    instructions: `Haz tu parte del encargo${m.role ? ` como ${m.role}` : ""}: ${brief}`.slice(0, 4000),
+    instructions: `Haz tu parte del encargo${m.role ? ` como ${m.role}` : ""}:
+${brief}`.slice(0, 4000),
   }));
 }
 

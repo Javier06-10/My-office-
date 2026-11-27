@@ -9,6 +9,8 @@ import { canManage } from "@/lib/org-context";
 import { requireOrg } from "@/lib/session";
 import { departmentColorAction, moveDepartmentAction } from "./actions";
 import { DepartmentForm, TeamForm } from "./forms";
+import { ProgrammingTemplateForm } from "./code-forms";
+import { availableProviders } from "@/lib/providers";
 import { resolveRoomColor } from "@/lib/office/appearance";
 
 export default async function TeamsPage() {
@@ -32,7 +34,11 @@ export default async function TeamsPage() {
 async function Teams({ lang, t, dict }: { lang: Locale; t: Dictionary["teams"]; dict: Dictionary }) {
   const ctx = await requireOrg(lang);
   const a = dict.appearance;
-  const [departments, teams] = await Promise.all([listDepartments(ctx.organizationId), listTeams(ctx.organizationId)]);
+  const [departments, teams, providers] = await Promise.all([
+    listDepartments(ctx.organizationId),
+    listTeams(ctx.organizationId),
+    availableProviders(ctx.organizationId),
+  ]);
   const manager = canManage(ctx);
 
   return (
@@ -96,6 +102,7 @@ async function Teams({ lang, t, dict }: { lang: Locale; t: Dictionary["teams"]; 
           </section>
         );
       })}
+      {manager && providers.length > 0 && <ProgrammingTemplateForm lang={lang} providers={providers} t={dict.template} />}
       {manager ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <TeamForm lang={lang} t={t} departments={departments.map((d) => ({ id: d.id, name: d.name }))} />

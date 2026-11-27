@@ -87,7 +87,7 @@ proveedores distintos de Anthropic/OpenAI.
 | 2 ✅ | Herramientas MCP (remotas, anti-SSRF, aprobación humana) y skills SKILL.md por agente | El agente usa herramientas MCP y skills (hecho 27-nov) |
 | 3 ✅ | Equipos y orquestación (cola en BD, plan aprobado por el usuario, pasos en orden, aprobación de herramientas) + **bus de eventos** (docs/eventos.md) | Varios agentes colaborando en una tarea (hecho 27-nov) |
 | 4 ✅ | **Oficina visual** (PixiJS, arte propio en código): plano por departamentos, avatares animados por estado, traspasos, panel del agente, vista de lista accesible, personalización de aspecto y salas | La oficina cobra vida (hecho 27-nov) |
-| 5 | Departamento Programación completo + sandbox + PR | **MVP** |
+| 5 ✅ | Departamento Programación (plantilla de 4 agentes) + espacio de trabajo en sandbox (just-bash o Vercel Sandbox) + GitHub App + PR con aprobación | **MVP** (hecho 27-nov) |
 | 6 | Versión alojada: planes, créditos, límites, cobro | Primeros clientes de pago |
 | 7 | Más departamentos (Vídeo, Marketing…) + plantillas compartibles | Crecimiento de la comunidad |
 

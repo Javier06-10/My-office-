@@ -64,8 +64,9 @@ export function createDemoModel(agentName: string) {
           : "";
       const toolNames = (tools ?? []).map((t) => t.name);
 
-      // `/herramienta {json}` → llamada a herramienta.
-      const cmd = /^\/([A-Za-z0-9_-]+)\s*([\s\S]*)$/.exec(said);
+      // `/herramienta {json}` → llamada a herramienta. Vale la primera línea que empiece por "/" (en las
+      // tareas, el comando va dentro de las instrucciones del paso).
+      const cmd = /^\/([A-Za-z0-9_-]+)[ \t]*(.*)$/m.exec(said);
       if (cmd && toolNames.includes(cmd[1])) {
         const arg = cmd[2].trim();
         let input = "{}";

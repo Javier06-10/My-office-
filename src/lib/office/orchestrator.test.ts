@@ -119,6 +119,24 @@ describe("orquestador de tareas", () => {
     expect(steps.every((s) => s.status === "skipped")).toBe(true);
   });
 
+  it("equipo de código: cada paso trabaja en el sandbox y los cambios se acumulan y guardan", async () => {
+    const teamId = await newTeam();
+    const { eq } = await import("drizzle-orm");
+    await m.db.update(m.schema.team).set({ workspace: true }).where(eq(m.schema.team.id, teamId));
+    // Cada miembro (demo) ejecuta el comando: añade una línea a notas.txt.
+    const brief = '/bash {"command":"echo paso >> notas.txt"}';
+    const taskId = await m.orch.createTask(ORG, teamId, "u1", "Código", brief);
+    await drain();
+    await m.orch.approvePlan(ORG, taskId);
+    await drain();
+
+    expect((await m.teams.getTask(ORG, taskId))?.status).toBe("completed");
+    const { taskChanges } = await import("@/lib/workspace");
+    const changes = await taskChanges(taskId);
+    // Dos pasos → dos líneas: el segundo paso vio el archivo que dejó el primero.
+    expect(changes).toEqual([{ path: "notas.txt", content: "paso\npaso\n", baseContent: null }]);
+  }, 60_000);
+
   it("no deja tocar tareas de otra organización", async () => {
     const teamId = await newTeam();
     const taskId = await m.orch.createTask(ORG, teamId, "u1", "Ajena", "x");

@@ -79,3 +79,17 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
 - PixiJS: geometría dibujada una vez, las animaciones solo transforman/muestran piezas. Respeta
   `prefers-reduced-motion`. Destruir siempre tras `init` (`initPromise.then(() => app.destroy(...))`).
 - El lienzo no se pinta con el panel del navegador oculto (rAF pausado): para verificar, panel visible.
+
+## Programación, GitHub y sandbox (fase 5)
+- GitHub App (docs/github-app.md). La vinculación de una instalación exige `state` firmado + sesión del
+  mismo admin + verificación OAuth de que el usuario tiene acceso a esa instalación (`/api/github/setup`).
+  Nunca vincular un `installation_id` solo porque llega en la URL.
+- Llamadas a GitHub siempre a api.github.com con `ghJson` (sin redirecciones; solo el tarball las sigue).
+- Espacio de trabajo SIN estado entre trabajos: cada paso siembra el sandbox con repo@`task.baseSha` +
+  `task_change`, y al terminar guarda el diff (`captureWorkspace`). El PR (Git Data API, un commit) sale de
+  `task_change`. Por defecto el PR lo abre el usuario (botón); `team.autoPr` lo automatiza.
+- Sandbox: `just-bash` (simulado, en proceso, sin red ni disco) o `vercel` (`MYOFICINA_SANDBOX`). La
+  herramienta `bash` no pide permiso porque no sale del sandbox. NUNCA ejecutar código de agentes en el host.
+- `createBashTool` es ASÍNCRONO (devuelve promesa): esperar antes de pasarlo como herramienta.
+- Probar sin claves: el demo ejecuta la primera línea `/herramienta {json}` del mensaje; en tareas, pon el
+  comando como encargo (p. ej. `/bash {"command":"echo hola > a.txt"}`).

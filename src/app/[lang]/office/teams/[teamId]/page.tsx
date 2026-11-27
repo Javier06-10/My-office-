@@ -15,6 +15,9 @@ import { requireOrg } from "@/lib/session";
 import { deleteTeamAction } from "../actions";
 import { TaskForm } from "../forms";
 import { MembersForm } from "./members-form";
+import { TeamCodeForm } from "../code-forms";
+import { listInstallationRepos, orgGitHubToken } from "@/lib/github";
+import { sandboxKind } from "@/lib/workspace";
 import { StatusBadge } from "@/components/status-badge";
 
 export default async function TeamPage({ params }: PageProps<"/[lang]/office/teams/[teamId]">) {
@@ -43,6 +46,11 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
   ]);
   const manager = canManage(ctx);
   const t = dict.teams;
+  let repos: { fullName: string; defaultBranch: string }[] | null = null;
+  if (manager) {
+    const token = await orgGitHubToken(ctx.organizationId).catch(() => null);
+    if (token) repos = await listInstallationRepos(token).catch(() => []);
+  }
   const memberIds = members.map((m) => m.agentId);
   // Miembros primero (en su orden) y luego el resto de agentes.
   const rows = [
@@ -99,7 +107,17 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
           </section>
         </div>
         {manager ? (
-          <MembersForm lang={lang} teamId={team.id} rows={rows} leadAgentId={team.leadAgentId} t={t} />
+          <div className="flex flex-col gap-6">
+            <MembersForm lang={lang} teamId={team.id} rows={rows} leadAgentId={team.leadAgentId} t={t} />
+            <TeamCodeForm
+              lang={lang}
+              teamId={team.id}
+              current={{ workspace: team.workspace, repoFullName: team.repoFullName, baseBranch: team.baseBranch, autoPr: team.autoPr }}
+              repos={repos}
+              sandbox={sandboxKind()}
+              t={dict.repo}
+            />
+          </div>
         ) : (
           <section className="rounded-xl border border-border bg-surface p-5">
             <h2 className="mb-2 font-medium">{t.members}</h2>

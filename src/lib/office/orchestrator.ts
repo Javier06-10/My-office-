@@ -21,6 +21,7 @@ import {
   type Member,
 } from "./plan";
 import { teamMembers } from "./teams";
+import { captureWorkspace, openTaskPullRequest, prepareWorkspace, type PreparedWorkspace } from "@/lib/workspace";
 
 /**
  * Orquestador de tareas de equipo. Cada fase es un trabajo de la cola (`task.plan`, `task.step`,
@@ -256,22 +257,30 @@ export async function handleStep(stepId: string) {
 
   const controller = new AbortController();
   running.set(t.id, controller);
+  const [team] = await db.select().from(teamTable).where(eq(teamTable.id, t.teamId)).limit(1);
+  let ws: PreparedWorkspace | null = null;
   const kit = await buildAgentToolkit(t.organizationId, agent, "Trabajas dentro de un equipo, en un paso de un plan.");
   let lastPreviewAt = 0;
   let textSoFar = "";
   try {
+    // Equipo de código: espacio de trabajo en sandbox + herramienta bash (sin permiso: no sale del sandbox).
+    if (team?.workspace) ws = await prepareWorkspace(t, team);
+    const tools = ws ? { ...kit.tools, bash: ws.bash } : kit.tools;
+    const requiresApproval = (name: string) => (ws && name === "bash" ? false : kit.requiresApproval(name));
     const messages = await runAgentTurn({
       model: await getLanguageModel(t.organizationId, agent),
-      instructions: kit.instructions,
+      instructions: ws ? `${kit.instructions}
+
+${ws.instructions}` : kit.instructions,
       history,
-      tools: kit.tools,
-      requiresApproval: kit.requiresApproval,
+      tools,
+      requiresApproval,
       approvalSecret: approvalSecret(),
       temperature: agent.temperature ?? undefined,
       abortSignal: controller.signal,
       onChunk: (chunk) => {
         if (chunk.type === "tool-call") {
-          const needsApproval = kit.requiresApproval(chunk.toolName);
+          const needsApproval = requiresApproval(chunk.toolName);
           void emit(t, "tool.called", { stepId: step.id, tool: chunk.toolName, needsApproval }, agent.id);
           void emit(t, "agent.state", { state: needsApproval ? "waiting_approval" : "using_tool", detail: chunk.toolName }, agent.id);
         } else if (chunk.type === "text-delta") {
@@ -285,6 +294,7 @@ export async function handleStep(stepId: string) {
       },
     });
 
+    if (ws) await captureWorkspace(t.id, ws.base, ws.sandbox.session);
     const fresh = await loadTask(t.id);
     if (!fresh || fresh.status !== "running") return; // cancelada mientras trabajaba
     const last = messages.at(-1);
@@ -324,6 +334,7 @@ export async function handleStep(stepId: string) {
   } finally {
     running.delete(t.id);
     await kit.close();
+    await ws?.sandbox.close().catch(() => {});
   }
 }
 
@@ -356,5 +367,10 @@ export async function handleFinalize(taskId: string) {
     }
     await emit(t, "agent.state", { state: "done" }, lead.id);
   }
-  await transition(t, "completed", { result });
+  if (!(await transition(t, "completed", { result }))) return;
+  // PR automático solo si el equipo lo eligió; si no, lo abre el usuario con un botón (aprobación).
+  if (team?.autoPr && team.repoFullName) {
+    const pr = await openTaskPullRequest(t.organizationId, t.id);
+    if (!pr.ok) console.error("[orquestador] no se pudo abrir el PR automático", { taskId, error: pr.error });
+  }
 }

@@ -2,6 +2,7 @@
 import {
   bigserial,
   index,
+  boolean,
   integer,
   primaryKey,
   jsonb,
@@ -235,6 +236,13 @@ export const team = pgTable(
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     leadAgentId: text("lead_agent_id").references(() => agent.id, { onDelete: "set null" }),
+    /** Equipo con espacio de trabajo de código (sandbox + herramienta bash). */
+    workspace: boolean("workspace").notNull().default(false),
+    /** Repositorio de GitHub "owner/repo" (vía la GitHub App de la organización), o null. */
+    repoFullName: text("repo_full_name"),
+    baseBranch: text("base_branch"),
+    /** Abrir el PR sin pedir permiso al terminar (por defecto: pide aprobación). */
+    autoPr: boolean("auto_pr").notNull().default(false),
     ...timestamps,
   },
   (t) => [
@@ -277,6 +285,9 @@ export const task = pgTable(
     status: text("status").notNull().default("planning"),
     result: text("result"),
     error: text("error"),
+    /** Commit base del repo cuando empezó a trabajar (todas las ramas parten de aquí). */
+    baseSha: text("base_sha"),
+    prUrl: text("pr_url"),
     ...timestamps,
   },
   (t) => [
@@ -344,4 +355,33 @@ export const job = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("job_status_run_after_idx").on(t.status, t.runAfter)],
+);
+
+/** Instalación de la GitHub App vinculada a una organización (verificada contra el usuario que la instaló). */
+export const githubInstallation = pgTable("github_installation", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  installationId: text("installation_id").notNull(),
+  accountLogin: text("account_login").notNull(),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  ...timestamps,
+});
+
+/**
+ * Cambio de un archivo hecho por los agentes en una tarea, respecto al commit base.
+ * `content` null = archivo borrado. `baseContent` null = archivo nuevo. Así se pinta el diff y se crea el PR.
+ */
+export const taskChange = pgTable(
+  "task_change",
+  {
+    taskId: text("task_id")
+      .notNull()
+      .references(() => task.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    content: text("content"),
+    baseContent: text("base_content"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.path] })],
 );

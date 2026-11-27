@@ -12,17 +12,20 @@ import { listAgents } from "@/lib/agents";
 import { isTerminal, type StepStatus, type TaskStatus } from "@/lib/office/events";
 import { getTask, taskSteps } from "@/lib/office/teams";
 import { requireOrg } from "@/lib/session";
-import { approvePlanAction, cancelTaskAction } from "../../../actions";
+import { approvePlanAction, cancelTaskAction, openPullRequestAction } from "../../../actions";
+import { ChangesView } from "@/components/changes-view";
+import { getTeam } from "@/lib/office/teams";
+import { taskChanges } from "@/lib/workspace";
 import { LiveActivity, StepApprovals } from "./live";
 
-export default async function TaskPage({ params }: PageProps<"/[lang]/office/teams/[teamId]/tasks/[taskId]">) {
+export default async function TaskPage({ params, searchParams }: PageProps<"/[lang]/office/teams/[teamId]/tasks/[taskId]">) {
   const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
   return (
     <>
       <OfficeHeader />
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-6 py-10">
         <Suspense fallback={<p className="text-muted">{dict.common.loading}</p>}>
-          <Content lang={lang} dict={dict} params={params} />
+          <Content lang={lang} dict={dict} params={params} searchParams={searchParams} />
         </Suspense>
       </main>
     </>
@@ -33,16 +36,25 @@ async function Content({
   lang,
   dict,
   params,
+  searchParams,
 }: {
   lang: Locale;
   dict: Dictionary;
   params: Promise<{ teamId: string; taskId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { teamId, taskId } = await params;
   const ctx = await requireOrg(lang);
   const task = await getTask(ctx.organizationId, taskId);
   if (!task || task.teamId !== teamId) notFound();
-  const [steps, agents] = await Promise.all([taskSteps(task.id), listAgents(ctx.organizationId)]);
+  const [steps, agents, team, changes, q] = await Promise.all([
+    taskSteps(task.id),
+    listAgents(ctx.organizationId),
+    getTeam(ctx.organizationId, teamId),
+    taskChanges(task.id),
+    searchParams,
+  ]);
+  const prError = typeof q.prError === "string" && q.prError in dict.changes.prErrors ? (q.prError as keyof Dictionary["changes"]["prErrors"]) : null;
   const agentNames = Object.fromEntries(agents.map((a) => [a.id, a.name]));
   const t = dict.task;
   const status = task.status as TaskStatus;
@@ -137,6 +149,42 @@ async function Content({
         <section className="rounded-xl border border-accent bg-surface p-4">
           <h2 className="mb-2 text-sm font-medium">{t.result}</h2>
           <p className="whitespace-pre-wrap text-sm">{task.result}</p>
+        </section>
+      )}
+
+      {team?.workspace && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-sm font-medium uppercase tracking-wide text-muted">{dict.changes.title}</h2>
+          <ChangesView changes={changes} t={dict.changes} />
+          {task.prUrl ? (
+            <p className="text-sm">
+              {dict.changes.prOpened}:{" "}
+              <a href={task.prUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-accent underline">
+                {task.prUrl}
+              </a>
+            </p>
+          ) : status === "completed" && changes.length > 0 ? (
+            team.repoFullName ? (
+              <form action={openPullRequestAction} className="flex flex-col gap-2">
+                {hidden}
+                <p className="text-xs text-muted">
+                  {dict.changes.openPrHint} <code className="font-mono">{team.repoFullName}</code> ({team.baseBranch ?? "main"}).
+                </p>
+                <div>
+                  <button type="submit" className="rounded-md bg-accent px-4 py-2 font-medium text-accent-foreground">
+                    {dict.changes.openPr}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="text-xs text-muted">{dict.changes.noRepo}</p>
+            )
+          ) : null}
+          {prError && (
+            <p role="alert" className="text-sm text-danger">
+              {dict.changes.prErrors[prError]}
+            </p>
+          )}
         </section>
       )}
 

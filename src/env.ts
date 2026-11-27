@@ -22,6 +22,15 @@ const schema = z.object({
    * SSRF y admiten http. Solo para servidores internos que controla el operador; nunca datos de usuario.
    */
   MYOFICINA_MCP_TRUSTED_ORIGINS: z.string().optional(),
+  /** GitHub App (una por despliegue). Sin estas variables, la integración con GitHub está desactivada. */
+  GITHUB_APP_ID: z.string().regex(/^\d+$/).optional(),
+  GITHUB_APP_SLUG: z.string().regex(/^[a-z0-9-]+$/).optional(),
+  GITHUB_APP_CLIENT_ID: z.string().min(1).optional(),
+  GITHUB_APP_CLIENT_SECRET: z.string().min(1).optional(),
+  /** Clave privada PEM; admite "\n" escapados (útil en paneles de variables de entorno). */
+  GITHUB_APP_PRIVATE_KEY: z.string().min(1).optional(),
+  /** Dónde se ejecuta el código de los agentes: "just-bash" (simulado, por defecto) o "vercel" (Vercel Sandbox). */
+  MYOFICINA_SANDBOX: z.enum(["just-bash", "vercel"]).optional(),
 });
 
 export type ServerEnv = z.infer<typeof schema>;

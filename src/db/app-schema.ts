@@ -2,6 +2,7 @@
 import {
   index,
   integer,
+  primaryKey,
   jsonb,
   pgTable,
   real,
@@ -121,4 +122,78 @@ export const message = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("message_conversation_position_uq").on(t.conversationId, t.position)],
+);
+
+/**
+ * Skill en formato `SKILL.md` (frontmatter `name` + `description`, cuerpo en Markdown).
+ * Al agente solo se le anuncian nombre y descripción; el cuerpo lo carga bajo demanda (`load_skill`).
+ */
+export const skill = pgTable(
+  "skill",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    body: text("body").notNull(),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("skill_org_name_uq").on(t.organizationId, t.name)],
+);
+
+/**
+ * Servidor MCP remoto (Streamable HTTP). Solo HTTP: los servidores stdio ejecutarían comandos en el
+ * servidor de la app, y eso está prohibido. Las cabeceras (p. ej. Authorization) van cifradas.
+ */
+export const mcpServer = pgTable(
+  "mcp_server",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    /** JSON `{ "Header": "valor" }` cifrado, o null. */
+    encryptedHeaders: text("encrypted_headers"),
+    /** Nombres de las cabeceras guardadas (sin valores), para mostrarlas. */
+    headerNames: text("header_names").notNull().default(""),
+    /** `always`: toda herramienta pide aprobación. `read_only_auto`: las marcadas solo-lectura no. */
+    approvalMode: text("approval_mode").notNull().default("always"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("mcp_server_org_name_uq").on(t.organizationId, t.name)],
+);
+
+export const agentSkill = pgTable(
+  "agent_skill",
+  {
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skill.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.agentId, t.skillId] }), index("agent_skill_skill_id_idx").on(t.skillId)],
+);
+
+export const agentMcpServer = pgTable(
+  "agent_mcp_server",
+  {
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    mcpServerId: text("mcp_server_id")
+      .notNull()
+      .references(() => mcpServer.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.agentId, t.mcpServerId] }),
+    index("agent_mcp_server_mcp_server_id_idx").on(t.mcpServerId),
+  ],
 );

@@ -15,6 +15,13 @@
       "when": 1795811968259,
       "tag": "0001_fase1_agentes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795812934214,
+      "tag": "0002_fase2_skills_mcp",
+      "breakpoints": true
     }
   ]
 }

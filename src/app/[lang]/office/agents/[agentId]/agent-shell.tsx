@@ -7,7 +7,7 @@ import { getAgent, listConversations } from "@/lib/agents";
 import { canManage } from "@/lib/org-context";
 import { PROVIDER_LABELS, type ProviderId } from "@/lib/providers/catalog";
 import { requireOrg } from "@/lib/session";
-import { ConfirmSubmit } from "./confirm-submit";
+import { ConfirmSubmit } from "@/components/confirm-submit";
 import { deleteAgentAction, newConversationAction } from "./actions";
 
 type Props = {
@@ -64,6 +64,11 @@ export async function AgentShell({ lang, dict, agentId, activeConversationId, ch
             </Link>
           ))}
         </nav>
+        {canManage(ctx) && (
+          <Link href={`/${lang}/office/agents/${agent.id}/settings`} className="text-sm text-muted underline">
+            {dict.agentSettings.link}
+          </Link>
+        )}
         {canManage(ctx) && (
           <form action={deleteAgentAction} className="mt-auto">
             <input type="hidden" name="lang" value={lang} />

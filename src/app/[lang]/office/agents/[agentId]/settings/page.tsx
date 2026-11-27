@@ -1,0 +1,78 @@
+import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
+import { OfficeHeader } from "@/components/office-header";
+import type { Locale } from "@/i18n/config";
+import { getDictionary, getLocale } from "@/i18n/dictionaries";
+import type { Dictionary } from "@/i18n/dictionaries/es";
+import { getAgent } from "@/lib/agents";
+import { agentMcpServerIds, listMcpServers } from "@/lib/mcp";
+import { canManage } from "@/lib/org-context";
+import { requireOrg } from "@/lib/session";
+import { agentSkills, listSkills } from "@/lib/skills";
+import { AgentShell } from "../agent-shell";
+import { AgentToolsForm } from "./agent-tools-form";
+
+export default async function AgentSettingsPage({ params }: PageProps<"/[lang]/office/agents/[agentId]/settings">) {
+  const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
+  return (
+    <>
+      <OfficeHeader />
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-6 py-8">
+        <Suspense fallback={<p className="text-muted">{dict.common.loading}</p>}>
+          <Content lang={lang} dict={dict} params={params} />
+        </Suspense>
+      </main>
+    </>
+  );
+}
+
+async function Content({
+  lang,
+  dict,
+  params,
+}: {
+  lang: Locale;
+  dict: Dictionary;
+  params: Promise<{ agentId: string }>;
+}) {
+  const { agentId } = await params;
+  const ctx = await requireOrg(lang);
+  const agent = await getAgent(ctx.organizationId, agentId);
+  if (!agent) notFound();
+  if (!canManage(ctx)) redirect(`/${lang}/office/agents/${agent.id}`);
+
+  const [skills, linkedSkills, servers, linkedServers] = await Promise.all([
+    listSkills(ctx.organizationId),
+    agentSkills(ctx.organizationId, agent.id),
+    listMcpServers(ctx.organizationId),
+    agentMcpServerIds(ctx.organizationId, agent.id),
+  ]);
+  const linkedSkillIds = new Set(linkedSkills.map((s) => s.id));
+
+  return (
+    <AgentShell lang={lang} dict={dict} agentId={agent.id}>
+      {() => (
+        <div className="flex flex-col gap-4">
+          <h2 className="text-2xl font-semibold tracking-tight">{dict.agentSettings.title}</h2>
+          <AgentToolsForm
+            lang={lang}
+            agentId={agent.id}
+            t={dict.agentSettings}
+            skills={skills.map((s) => ({
+              id: s.id,
+              label: s.name,
+              detail: s.description,
+              checked: linkedSkillIds.has(s.id),
+            }))}
+            servers={servers.map((s) => ({
+              id: s.id,
+              label: s.name,
+              detail: s.url,
+              checked: linkedServers.includes(s.id),
+            }))}
+          />
+        </div>
+      )}
+    </AgentShell>
+  );
+}

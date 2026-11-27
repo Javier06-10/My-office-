@@ -1,10 +1,11 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage } from "ai";
+import { DefaultChatTransport, lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from "ai";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { Dictionary } from "@/i18n/dictionaries/es";
+import { asToolPart, ToolCall, type ToolPartView } from "./tool-call";
 
 type Props = {
   conversationId: string;
@@ -27,16 +28,26 @@ export function Chat({ conversationId, agentName, initialMessages, t }: Props) {
   const inputId = useId();
   const bottomRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
-  const { messages, sendMessage, status, stop, error } = useChat({
+  const { messages, sendMessage, status, stop, error, addToolApprovalResponse } = useChat({
     id: conversationId,
     messages: initialMessages,
     // Refresca los Server Components (título y orden de la barra lateral) sin perder el estado del chat.
     onFinish: () => router.refresh(),
+    // Cuando se responden todas las aprobaciones pendientes, se reanuda solo.
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
     transport: new DefaultChatTransport({
       api: "/api/chat",
-      // Solo viaja el mensaje nuevo: el historial lo carga el servidor de la BD.
+      // Solo viaja lo nuevo: el mensaje del usuario, o las decisiones de aprobación. El historial (y los
+      // datos de las herramientas) los carga el servidor de la BD.
       prepareSendMessagesRequest: ({ messages: all }) => {
         const last = all[all.length - 1];
+        if (last.role === "assistant") {
+          const approvals = last.parts
+            .map(asToolPart)
+            .filter((p): p is ToolPartView => p?.state === "approval-responded" && !!p.approval)
+            .map((p) => ({ id: p.approval!.id, approved: Boolean(p.approval!.approved) }));
+          return { body: { conversationId, approvals } };
+        }
         return { body: { conversationId, message: { role: last.role, parts: last.parts } } };
       },
     }),
@@ -72,7 +83,19 @@ export function Chat({ conversationId, agentName, initialMessages, t }: Props) {
               }`}
             >
               <span className="mb-1 block text-xs opacity-70">{m.role === "user" ? t.you : agentName}</span>
-              {m.parts.map((p, i) => (p.type === "text" ? <span key={i}>{p.text}</span> : null))}
+              {m.parts.map((p, i) => {
+                if (p.type === "text") return <span key={i}>{p.text}</span>;
+                const tool = asToolPart(p);
+                return tool ? (
+                  <ToolCall
+                    key={tool.toolCallId}
+                    part={tool}
+                    t={t.tools}
+                    busy={busy}
+                    onDecide={(id, approved) => addToolApprovalResponse({ id, approved })}
+                  />
+                ) : null;
+              })}
             </div>
           </div>
         ))}

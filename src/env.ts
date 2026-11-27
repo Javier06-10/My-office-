@@ -17,6 +17,11 @@ const schema = z.object({
   OPENAI_API_KEY: z.string().min(1).optional(),
   /** "true" activa el proveedor de eco "demo"; "false" lo apaga. Por defecto: activo salvo en producción. */
   MYOFICINA_DEMO_PROVIDER: z.enum(["true", "false"]).optional(),
+  /**
+   * Orígenes MCP de confianza, separados por comas (p. ej. `http://localhost:4000`). Saltan la protección
+   * SSRF y admiten http. Solo para servidores internos que controla el operador; nunca datos de usuario.
+   */
+  MYOFICINA_MCP_TRUSTED_ORIGINS: z.string().optional(),
 });
 
 export type ServerEnv = z.infer<typeof schema>;

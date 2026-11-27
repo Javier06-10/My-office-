@@ -84,7 +84,7 @@ proveedores distintos de Anthropic/OpenAI.
 |---|---|---|
 | 0 ✅ | Repo, CLA, Docker, auth, organizaciones, i18n ES/EN, CI | Login bilingüe y oficina vacía |
 | 1 ✅ | Motor de agente único (Anthropic + OpenAI + demo): claves cifradas por organización, prompt, temperatura, streaming, historial | Chatear con agentes configurables (hecho 27-nov) |
-| 2 | Herramientas MCP y skills por agente | El agente usa GitHub/archivos y skills cargadas |
+| 2 ✅ | Herramientas MCP (remotas, anti-SSRF, aprobación humana) y skills SKILL.md por agente | El agente usa herramientas MCP y skills (hecho 27-nov) |
 | 3 | Equipos y orquestación (cola, pasos, aprobación humana) + **bus de eventos de estado** | Varios agentes colaborando en una tarea |
 | 4 | **Oficina visual** (en paralelo a 2-3, consume el bus de eventos): plano, salas, avatares, animaciones, panel del agente, personalización | La oficina cobra vida |
 | 5 | Departamento Programación completo + sandbox + PR | **MVP** |

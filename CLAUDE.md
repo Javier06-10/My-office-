@@ -43,3 +43,16 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
 - Todo acceso a datos de una organización pasa por `getOrgContext()` y filtra por `organizationId`.
   Las conversaciones son privadas de su usuario. `/api/chat` recibe solo el mensaje nuevo; el historial
   sale de la BD y el id del mensaje del usuario lo pone el servidor.
+
+## Skills y MCP (fase 2)
+- Skills = `SKILL.md` (frontmatter `name`/`description` + cuerpo). Al agente solo se le anuncian nombre y
+  descripción; el cuerpo lo pide con la herramienta `load_skill` (sin aprobación: solo lectura).
+- MCP: SOLO servidores remotos por HTTP (nunca stdio: ejecutaría comandos en el servidor). Toda conexión
+  pasa por `openMcpClient` (`guarded-fetch`: bloquea IPs privadas/metadata, DNS rebinding, redirecciones).
+  Excepción: `MYOFICINA_MCP_TRUSTED_ORIGINS` (del operador). Cabeceras de auth cifradas.
+- Aprobación: por defecto TODA herramienta MCP pide permiso; `read_only_auto` solo relaja si la herramienta
+  declara `readOnlyHint` (pista no fiable del servidor). El cliente manda solo `{id, approved}`; se aplican
+  sobre la copia guardada en BD (`applyApprovals`), nunca sobre un mensaje del navegador.
+- Probar sin claves: el modelo demo ejecuta `/herramienta {json}` (p. ej. `/load_skill nombre`).
+- Panel del navegador OCULTO = `requestAnimationFrame` pausado → el contenido en streaming de Next/React se
+  queda en «Cargando…». No es un bug de la app: mostrar el panel antes de verificar.

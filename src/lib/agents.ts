@@ -143,3 +143,14 @@ export function messageText(m: UIMessage): string {
     .join(" ")
     .trim();
 }
+
+/** Sustituye un mensaje ya guardado (p. ej. el del asistente tras responder una aprobación). */
+export async function replaceMessage(conversationId: string, m: UIMessage) {
+  await db.transaction(async (tx) => {
+    await tx
+      .update(message)
+      .set({ parts: m.parts, metadata: m.metadata ?? null })
+      .where(and(eq(message.conversationId, conversationId), eq(message.id, m.id)));
+    await tx.update(conversation).set({ updatedAt: new Date() }).where(eq(conversation.id, conversationId));
+  });
+}

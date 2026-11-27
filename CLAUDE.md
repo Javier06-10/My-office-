@@ -68,3 +68,14 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
 - Eventos en vivo: `GET /api/tasks/<id>/events` (SSE, sondeo de BD 1 s, reanuda con Last-Event-ID).
 - Tests de integración con BD real: `pglite://memory://` + migraciones (ver `orchestrator.test.ts`);
   vitest sustituye `server-only` por un módulo vacío.
+
+## Oficina visual (fase 4)
+- `src/components/office-map/`: `scene.ts` (PixiJS 8, arte propio dibujado con formas: se puede cambiar por
+  sprites sin tocar la lógica), `office-map.tsx` (carga PixiJS solo en el navegador), `office-view.tsx`
+  (plano + panel + vista de lista accesible + anuncios aria-live).
+- Lógica pura y probada: `src/lib/office/layout.ts` (salas/escritorios), `live-state.ts` (estado por agente a
+  partir de eventos; lo usan servidor y navegador), `appearance.ts` (aspecto por defecto estable por id).
+- Eventos de toda la organización: `GET /api/office/events` (SSE). Estado inicial: `officeSnapshot()`.
+- PixiJS: geometría dibujada una vez, las animaciones solo transforman/muestran piezas. Respeta
+  `prefers-reduced-motion`. Destruir siempre tras `init` (`initPromise.then(() => app.destroy(...))`).
+- El lienzo no se pinta con el panel del navegador oculto (rAF pausado): para verificar, panel visible.

@@ -86,7 +86,7 @@ proveedores distintos de Anthropic/OpenAI.
 | 1 ✅ | Motor de agente único (Anthropic + OpenAI + demo): claves cifradas por organización, prompt, temperatura, streaming, historial | Chatear con agentes configurables (hecho 27-nov) |
 | 2 ✅ | Herramientas MCP (remotas, anti-SSRF, aprobación humana) y skills SKILL.md por agente | El agente usa herramientas MCP y skills (hecho 27-nov) |
 | 3 ✅ | Equipos y orquestación (cola en BD, plan aprobado por el usuario, pasos en orden, aprobación de herramientas) + **bus de eventos** (docs/eventos.md) | Varios agentes colaborando en una tarea (hecho 27-nov) |
-| 4 | **Oficina visual** (en paralelo a 2-3, consume el bus de eventos): plano, salas, avatares, animaciones, panel del agente, personalización | La oficina cobra vida |
+| 4 ✅ | **Oficina visual** (PixiJS, arte propio en código): plano por departamentos, avatares animados por estado, traspasos, panel del agente, vista de lista accesible, personalización de aspecto y salas | La oficina cobra vida (hecho 27-nov) |
 | 5 | Departamento Programación completo + sandbox + PR | **MVP** |
 | 6 | Versión alojada: planes, créditos, límites, cobro | Primeros clientes de pago |
 | 7 | Más departamentos (Vídeo, Marketing…) + plantillas compartibles | Crecimiento de la comunidad |
@@ -113,4 +113,4 @@ eventos (estados y transiciones del agente) se define al inicio de la fase 3.
 Todas las decisiones de arranque están cerradas (27-nov-2026); ver la tabla de la sección 2.
 Pendientes operativas: registrar el dominio (`myoficina.app` estaba **disponible** en Vercel el 27-nov:
 gratis con Pro o US$9,99/año; `.app` obliga a HTTPS, que Vercel ya da), elegir el texto del CLA (p. ej. el de
-Apache o uno generado con CLA Assistant) y decidir de dónde sale el arte de la oficina.
+Apache o uno generado con CLA Assistant) y decidir si se encarga arte a medida para sustituir el dibujado en código (la escena admite cambiarlo sin tocar la lógica).

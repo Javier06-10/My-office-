@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { isLocale } from "@/i18n/config";
-import { getAgent } from "@/lib/agents";
+import { getAgent, setAgentAppearance } from "@/lib/agents";
+import { appearanceSchema } from "@/lib/office/appearance";
 import { setAgentMcpServers } from "@/lib/mcp";
 import { canManage, getOrgContext } from "@/lib/org-context";
 import { setAgentSkills } from "@/lib/skills";
@@ -34,5 +35,19 @@ export async function saveAgentToolsAction(_prev: AgentToolsState, formData: For
   await setAgentSkills(ctx.organizationId, agent.id, parsed.data.skillIds);
   await setAgentMcpServers(ctx.organizationId, agent.id, parsed.data.mcpServerIds);
   revalidatePath(`/${parsed.data.lang}/office/agents/${agent.id}`, "layout");
+  return { status: "saved" };
+}
+
+export async function saveAppearanceAction(_prev: AgentToolsState, formData: FormData): Promise<AgentToolsState> {
+  const base = z.object({ lang: z.string().refine(isLocale), agentId: z.string().uuid() }).safeParse({
+    lang: formData.get("lang"),
+    agentId: formData.get("agentId"),
+  });
+  const look = appearanceSchema.safeParse({ color: formData.get("color"), accessory: formData.get("accessory") });
+  if (!base.success || !look.success) return { status: "error" };
+  const ctx = await getOrgContext(await headers());
+  if (!ctx || !canManage(ctx)) return { status: "error" };
+  await setAgentAppearance(ctx.organizationId, base.data.agentId, look.data);
+  revalidatePath(`/${base.data.lang}/office`, "layout");
   return { status: "saved" };
 }

@@ -6,7 +6,7 @@ Marketing…), añade equipos de agentes preconfigurados y hazlos más profesion
 
 *Your office, organized by departments, staffed by AI agent teams. Open source (AGPL-3.0).*
 
-> Estado: **fase 3** (agentes con chat, skills y herramientas MCP con aprobación humana; equipos por departamento que ejecutan tareas con plan, pasos y actividad en vivo). Plan completo en [docs/plan.md](docs/plan.md).
+> Estado: **fase 4** (oficina visual animada en vivo; agentes con chat, skills y herramientas MCP con aprobación humana; equipos que ejecutan tareas con plan y pasos). Plan completo en [docs/plan.md](docs/plan.md).
 
 ## Probarlo en local
 ```bash

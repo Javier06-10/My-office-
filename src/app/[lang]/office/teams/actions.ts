@@ -6,7 +6,16 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { isLocale } from "@/i18n/config";
 import { approvePlan, cancelTask, createTask, resolveStepApprovals } from "@/lib/office/orchestrator";
-import { createDepartment, createTeam, deleteTeam, getTeam, setTeamMembers, teamMembers } from "@/lib/office/teams";
+import {
+  createDepartment,
+  createTeam,
+  deleteTeam,
+  getTeam,
+  moveDepartment,
+  setDepartmentColor,
+  setTeamMembers,
+  teamMembers,
+} from "@/lib/office/teams";
 import { canManage, getOrgContext } from "@/lib/org-context";
 
 export type FormState = { status: "idle" | "saved" | "error" | "forbidden" };
@@ -129,4 +138,24 @@ export async function stepApprovalsAction(input: {
   if (!ctx) return "error";
   const r = await resolveStepApprovals(ctx.organizationId, parsed.data.stepId, parsed.data.decisions);
   return r === "ok" ? "ok" : "error";
+}
+
+export async function departmentColorAction(fd: FormData) {
+  const parsed = z
+    .object({ lang, departmentId: uuid, color: z.string().regex(/^#[0-9a-fA-F]{6}$/) })
+    .safeParse(Object.fromEntries(fd));
+  if (!parsed.success) return;
+  const ctx = await managerCtx();
+  if (ctx) await setDepartmentColor(ctx.organizationId, parsed.data.departmentId, parsed.data.color.toLowerCase());
+  revalidatePath(`/${parsed.data.lang}/office`, "layout");
+}
+
+export async function moveDepartmentAction(fd: FormData) {
+  const parsed = z
+    .object({ lang, departmentId: uuid, direction: z.enum(["-1", "1"]) })
+    .safeParse(Object.fromEntries(fd));
+  if (!parsed.success) return;
+  const ctx = await managerCtx();
+  if (ctx) await moveDepartment(ctx.organizationId, parsed.data.departmentId, parsed.data.direction === "1" ? 1 : -1);
+  revalidatePath(`/${parsed.data.lang}/office`, "layout");
 }

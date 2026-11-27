@@ -74,6 +74,8 @@ export const agent = pgTable(
     model: text("model").notNull(),
     systemPrompt: text("system_prompt").notNull().default(""),
     temperature: real("temperature"),
+    /** Aspecto en la oficina visual: `{ color, accessory }` (ver src/lib/office/appearance.ts). */
+    appearance: jsonb("appearance"),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -211,6 +213,8 @@ export const department = pgTable(
       .notNull()
       .references(() => office.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    /** Color de la sala en la oficina visual (hex), o null para el de la paleta. */
+    color: text("color"),
     position: integer("position").notNull().default(0),
     ...timestamps,
   },

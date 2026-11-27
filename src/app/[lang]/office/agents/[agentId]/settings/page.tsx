@@ -11,6 +11,8 @@ import { requireOrg } from "@/lib/session";
 import { agentSkills, listSkills } from "@/lib/skills";
 import { AgentShell } from "../agent-shell";
 import { AgentToolsForm } from "./agent-tools-form";
+import { AppearanceForm } from "./appearance-form";
+import { resolveAppearance } from "@/lib/office/appearance";
 
 export default async function AgentSettingsPage({ params }: PageProps<"/[lang]/office/agents/[agentId]/settings">) {
   const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
@@ -54,6 +56,12 @@ async function Content({
       {() => (
         <div className="flex flex-col gap-4">
           <h2 className="text-2xl font-semibold tracking-tight">{dict.agentSettings.title}</h2>
+          <AppearanceForm
+            lang={lang}
+            agentId={agent.id}
+            current={resolveAppearance(agent.id, agent.appearance)}
+            t={dict.appearance}
+          />
           <AgentToolsForm
             lang={lang}
             agentId={agent.id}

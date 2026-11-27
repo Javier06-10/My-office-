@@ -125,3 +125,24 @@ export async function eventsAfter(organizationId: string, taskId: string, afterI
     .orderBy(asc(officeEvent.id))
     .limit(limit);
 }
+
+export async function setDepartmentColor(organizationId: string, departmentId: string, color: string | null) {
+  await db
+    .update(department)
+    .set({ color, updatedAt: new Date() })
+    .where(and(eq(department.organizationId, organizationId), eq(department.id, departmentId)));
+}
+
+/** Sube o baja un departamento en el orden de la oficina (renumera posiciones 0..n-1). */
+export async function moveDepartment(organizationId: string, departmentId: string, direction: -1 | 1) {
+  const list = await listDepartments(organizationId);
+  const i = list.findIndex((d) => d.id === departmentId);
+  const j = i + direction;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  await db.transaction(async (tx) => {
+    for (const [pos, d] of list.entries()) {
+      await tx.update(department).set({ position: pos }).where(eq(department.id, d.id));
+    }
+  });
+}

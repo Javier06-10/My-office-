@@ -6,10 +6,10 @@ import { OfficeHeader } from "@/components/office-header";
 import type { Locale } from "@/i18n/config";
 import { getDictionary, getLocale } from "@/i18n/dictionaries";
 import type { Dictionary } from "@/i18n/dictionaries/es";
-import { listAgents } from "@/lib/agents";
+import { OfficeView } from "@/components/office-map/office-view";
+import { officeSnapshot } from "@/lib/office/snapshot";
 import { auth } from "@/lib/auth";
 import { canManage } from "@/lib/org-context";
-import { PROVIDER_LABELS, type ProviderId } from "@/lib/providers/catalog";
 import { availableProviders } from "@/lib/providers";
 import { requireOrg } from "@/lib/session";
 
@@ -31,11 +31,12 @@ export default async function OfficePage() {
 async function Office({ lang, dict }: { lang: Locale; dict: Dictionary }) {
   const ctx = await requireOrg(lang);
   // getFullOrganization también comprueba la membresía en la organización activa.
-  const [org, agents, providers] = await Promise.all([
+  const [org, snapshot, providers] = await Promise.all([
     auth.api.getFullOrganization({ headers: await headers() }),
-    listAgents(ctx.organizationId),
+    officeSnapshot(ctx.organizationId),
     availableProviders(ctx.organizationId),
   ]);
+  const agents = snapshot.agents;
   if (!org) redirect(`/${lang}/onboarding`);
   const manager = canManage(ctx);
 
@@ -73,25 +74,7 @@ async function Office({ lang, dict }: { lang: Locale; dict: Dictionary }) {
           <p className="max-w-md text-sm text-muted">{dict.office.emptyBody}</p>
         </div>
       ) : (
-        <div>
-          <h2 className="mb-3 text-sm font-medium text-muted">{dict.office.agents}</h2>
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {agents.map((a) => (
-              <li key={a.id}>
-                <Link
-                  href={`/${lang}/office/agents/${a.id}`}
-                  className="flex h-full flex-col gap-1 rounded-xl border border-border bg-surface p-4 hover:border-accent"
-                >
-                  <span className="font-medium">{a.name}</span>
-                  {a.description && <span className="text-sm text-muted">{a.description}</span>}
-                  <span className="mt-auto pt-2 text-xs text-muted">
-                    {PROVIDER_LABELS[a.provider as ProviderId] ?? a.provider} · {a.model}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <OfficeView lang={lang} snapshot={snapshot} t={dict.officeView} states={dict.task.agentState} />
       )}
     </section>
   );

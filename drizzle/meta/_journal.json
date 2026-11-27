@@ -29,6 +29,13 @@
       "when": 1795815319100,
       "tag": "0003_fase3_equipos_tareas",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795816537175,
+      "tag": "0004_fase4_apariencia",
+      "breakpoints": true
     }
   ]
 }

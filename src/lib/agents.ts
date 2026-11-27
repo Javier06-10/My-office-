@@ -154,3 +154,11 @@ export async function replaceMessage(conversationId: string, m: UIMessage) {
     await tx.update(conversation).set({ updatedAt: new Date() }).where(eq(conversation.id, conversationId));
   });
 }
+
+/** Aspecto del agente en la oficina visual (ya validado con `appearanceSchema`). */
+export async function setAgentAppearance(organizationId: string, agentId: string, appearance: { color: string; accessory: string }) {
+  await db
+    .update(agent)
+    .set({ appearance, updatedAt: new Date() })
+    .where(and(eq(agent.organizationId, organizationId), eq(agent.id, agentId)));
+}

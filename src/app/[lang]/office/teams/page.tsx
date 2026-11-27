@@ -7,7 +7,9 @@ import type { Dictionary } from "@/i18n/dictionaries/es";
 import { listDepartments, listTeams } from "@/lib/office/teams";
 import { canManage } from "@/lib/org-context";
 import { requireOrg } from "@/lib/session";
+import { departmentColorAction, moveDepartmentAction } from "./actions";
 import { DepartmentForm, TeamForm } from "./forms";
+import { resolveRoomColor } from "@/lib/office/appearance";
 
 export default async function TeamsPage() {
   const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
@@ -20,26 +22,60 @@ export default async function TeamsPage() {
           <p className="mt-1 text-sm text-muted">{dict.teams.subtitle}</p>
         </div>
         <Suspense fallback={<p className="text-muted">{dict.common.loading}</p>}>
-          <Teams lang={lang} t={dict.teams} />
+          <Teams lang={lang} t={dict.teams} dict={dict} />
         </Suspense>
       </main>
     </>
   );
 }
 
-async function Teams({ lang, t }: { lang: Locale; t: Dictionary["teams"] }) {
+async function Teams({ lang, t, dict }: { lang: Locale; t: Dictionary["teams"]; dict: Dictionary }) {
   const ctx = await requireOrg(lang);
+  const a = dict.appearance;
   const [departments, teams] = await Promise.all([listDepartments(ctx.organizationId), listTeams(ctx.organizationId)]);
   const manager = canManage(ctx);
 
   return (
     <div className="flex flex-col gap-8">
       {departments.length === 0 && <p className="text-sm text-muted">{t.noDepartments}</p>}
-      {departments.map((d) => {
+      {departments.map((d, index) => {
         const own = teams.filter((tm) => tm.departmentId === d.id);
         return (
           <section key={d.id} className="flex flex-col gap-3">
-            <h2 className="text-sm font-medium uppercase tracking-wide text-muted">{d.name}</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-medium uppercase tracking-wide text-muted">
+                <span className="inline-block h-3 w-3 rounded-sm border border-border" style={{ backgroundColor: resolveRoomColor(index, d.color) }} aria-hidden />
+                {d.name}
+              </h2>
+              {manager && (
+                <div className="flex items-center gap-2 text-xs">
+                  <form action={departmentColorAction} className="flex items-center gap-1">
+                    <input type="hidden" name="lang" value={lang} />
+                    <input type="hidden" name="departmentId" value={d.id} />
+                    <label className="flex items-center gap-1 text-muted">
+                      {a.roomColor}
+                      <input type="color" name="color" defaultValue={resolveRoomColor(index, d.color)} className="h-6 w-8 cursor-pointer" />
+                    </label>
+                    <button type="submit" aria-label={a.roomColor} className="rounded border border-border px-2 py-0.5">✓</button>
+                  </form>
+                  {[-1, 1].map((dir) => (
+                    <form key={dir} action={moveDepartmentAction}>
+                      <input type="hidden" name="lang" value={lang} />
+                      <input type="hidden" name="departmentId" value={d.id} />
+                      <input type="hidden" name="direction" value={dir} />
+                      <button
+                        type="submit"
+                        disabled={(dir === -1 && index === 0) || (dir === 1 && index === departments.length - 1)}
+                        aria-label={dir === -1 ? a.moveUp : a.moveDown}
+                        className="rounded border border-border px-2 py-0.5 disabled:opacity-40"
+                      >
+                        {dir === -1 ? "↑" : "↓"}
+                      </button>
+                    </form>
+                  ))}
+                </div>
+              )}
+            </div>
             {own.length === 0 ? (
               <p className="text-sm text-muted">{t.noTeams}</p>
             ) : (

@@ -57,7 +57,8 @@ export function isTerminal(s: TaskStatus): boolean {
 
 /** Tipos de evento y su `payload`. */
 export type OfficeEventPayloads = {
-  "task.status": { status: TaskStatus };
+  /** `teamId` (desde v1.1, opcional para consumidores antiguos): para juntar al equipo en reuniones. */
+  "task.status": { status: TaskStatus; teamId?: string };
   "agent.state": { state: AgentState; detail?: string };
   "step.status": { stepId: string; status: StepStatus };
   /** Fragmento corto de lo que produce un agente (para mostrar "está escribiendo…"); no es el resultado. */

@@ -162,3 +162,11 @@ export async function setAgentAppearance(organizationId: string, agentId: string
     .set({ appearance, updatedAt: new Date() })
     .where(and(eq(agent.organizationId, organizationId), eq(agent.id, agentId)));
 }
+
+/** Activa o desactiva el modo enfoque de un agente. */
+export async function setAgentFocus(organizationId: string, agentId: string, focus: boolean) {
+  await db
+    .update(agent)
+    .set({ focus, updatedAt: new Date() })
+    .where(and(eq(agent.organizationId, organizationId), eq(agent.id, agentId)));
+}

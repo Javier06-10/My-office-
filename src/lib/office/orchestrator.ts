@@ -54,7 +54,7 @@ async function transition(t: TaskRow, to: TaskStatus, extra: Partial<TaskRow> = 
     .returning();
   if (updated.length === 0) return false;
   t.status = to;
-  await emit(t, "task.status", { status: to });
+  await emit(t, "task.status", { status: to, teamId: t.teamId });
   return true;
 }
 
@@ -93,7 +93,7 @@ async function failTask(t: TaskRow, err: unknown, agentId: string | null = null)
 export async function createTask(organizationId: string, teamId: string, userId: string, title: string, brief: string) {
   const id = crypto.randomUUID();
   await db.insert(taskTable).values({ id, organizationId, teamId, createdBy: userId, title, brief, status: "planning" });
-  await emit({ id, organizationId }, "task.status", { status: "planning" });
+  await emit({ id, organizationId }, "task.status", { status: "planning", teamId });
   await enqueue("task.plan", { taskId: id });
   return id;
 }

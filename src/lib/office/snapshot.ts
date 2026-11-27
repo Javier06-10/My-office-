@@ -15,11 +15,17 @@ export type OfficeAgent = {
   model: string;
   appearance: Appearance;
   roles: string[];
+  /** Modo enfoque: no se levanta ni le interrumpen. */
+  focus: boolean;
+  /** Pertenece a un equipo de código (su pantalla muestra código al trabajar). */
+  coder: boolean;
 };
 
 export type OfficeSnapshot = {
   agents: OfficeAgent[];
   departments: { id: string; name: string; color: string; agentIds: string[] }[];
+  /** Equipos y miembros (en orden): para juntar al equipo en reuniones. */
+  teams: { id: string; agentIds: string[] }[];
   tasks: { id: string; title: string; teamId: string; status: string }[];
   live: LiveMap;
   lastEventId: number;
@@ -40,7 +46,14 @@ function toEvent(e: typeof officeEvent.$inferSelect): OfficeEvent {
 export async function officeSnapshot(organizationId: string): Promise<OfficeSnapshot> {
   const [agents, departments, teams, members] = await Promise.all([
     db
-      .select({ id: agent.id, name: agent.name, provider: agent.provider, model: agent.model, appearance: agent.appearance })
+      .select({
+        id: agent.id,
+        name: agent.name,
+        provider: agent.provider,
+        model: agent.model,
+        appearance: agent.appearance,
+        focus: agent.focus,
+      })
       .from(agent)
       .where(eq(agent.organizationId, organizationId))
       .orderBy(asc(agent.createdAt)),
@@ -58,6 +71,9 @@ export async function officeSnapshot(organizationId: string): Promise<OfficeSnap
       .orderBy(asc(teamMember.position)),
   ]);
 
+  const coders = new Set(
+    members.filter((m) => teams.find((tm) => tm.id === m.teamId)?.workspace).map((m) => m.agentId),
+  );
   const rolesByAgent = new Map<string, string[]>();
   for (const m of members) if (m.role) rolesByAgent.set(m.agentId, [...(rolesByAgent.get(m.agentId) ?? []), m.role]);
 
@@ -104,8 +120,11 @@ export async function officeSnapshot(organizationId: string): Promise<OfficeSnap
       model: a.model,
       appearance: resolveAppearance(a.id, a.appearance),
       roles: rolesByAgent.get(a.id) ?? [],
+      focus: a.focus,
+      coder: coders.has(a.id),
     })),
     departments: deps,
+    teams: teams.map((tm) => ({ id: tm.id, agentIds: members.filter((m) => m.teamId === tm.id).map((m) => m.agentId) })),
     tasks: activeTasks,
     live: reduceEvents(events.map(toEvent)),
     lastEventId: Number(max ?? 0),

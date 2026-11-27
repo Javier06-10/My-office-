@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { setFocusAction } from "@/app/[lang]/office/actions";
+import { activeMeetings, applyMeetingEvent, attendees, type MeetingMap } from "@/lib/office/meetings";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
@@ -28,6 +31,17 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [handoff, setHandoff] = useState<{ key: number; from: string; to: string } | null>(null);
   const [celebrate, setCelebrate] = useState<{ key: number; agentIds: string[] } | null>(null);
+  const router = useRouter();
+  const [focusError, setFocusError] = useState(false);
+  // Reuniones en curso: las tareas que ya estaban planificándose al abrir la página, y luego por eventos.
+  const [meetingMap, setMeetingMap] = useState<MeetingMap>(() => {
+    const start = Date.now();
+    const m: MeetingMap = {};
+    for (const tk of snapshot.tasks) {
+      if (tk.status === "planning") m[tk.id] = { taskId: tk.id, teamId: tk.teamId, kind: "planning", startedAt: start, endsAt: null };
+    }
+    return m;
+  });
   const liveRef = useRef(live);
   useEffect(() => {
     liveRef.current = live;
@@ -47,6 +61,7 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
     es.onmessage = (msg) => {
       const e = JSON.parse(msg.data) as OfficeEvent;
       setLive((prev) => applyEvent(prev, e));
+      setMeetingMap((prev) => applyMeetingEvent(prev, e, Date.now()));
       if (e.type === "task.status" && (e.payload as { status: string }).status === "completed") {
         // Celebra en la sala de quienes trabajaron en esa tarea.
         const ids = Object.entries(liveRef.current)
@@ -85,6 +100,21 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
     for (const a of snapshot.agents) out[a.id] = visibleState(live[a.id], now);
     return out;
   }, [snapshot.agents, live, now]);
+
+  // Asistentes de cada reunión: el equipo, salvo quien esté trabajando en otra cosa.
+  const meetings = useMemo(
+    () =>
+      activeMeetings(meetingMap, now).map((m) => ({
+        taskId: m.taskId,
+        kind: m.kind,
+        agentIds: attendees(snapshot.teams.find((tm) => tm.id === m.teamId)?.agentIds ?? [], (id) => {
+          const st = visible[id];
+          return (st === "thinking" || st === "using_tool" || st === "waiting_approval") && live[id]?.taskId !== m.taskId;
+        }),
+      })),
+    [meetingMap, now, snapshot.teams, visible, live],
+  );
+  const inMeeting = (id: string) => meetings.some((m) => m.agentIds.includes(id));
 
   const roomOf = (id: string) => {
     const desk = layout.desks.find((d) => d.agentId === id);
@@ -127,17 +157,18 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_18rem]">
         {view === "map" ? (
-          <div className="h-[60vh] min-h-80 overflow-hidden rounded-xl border border-border bg-surface">
+          <div className="h-[70vh] min-h-96 overflow-hidden rounded-xl border border-border bg-surface">
             <OfficeMap
               layout={layout}
               agents={snapshot.agents}
+              meetings={meetings}
               states={visible}
               selected={selected}
               onSelect={setSelected}
               handoff={handoff}
               celebrate={celebrate}
               label={t.mapLabel}
-              yourTurn={t.yourTurn}
+              labels={{ yourTurn: t.yourTurn, planning: t.planning, closing: t.closing }}
             />
           </div>
         ) : (
@@ -160,7 +191,7 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
                       </button>
                     </td>
                     <td className="p-3 text-muted">{roomOf(a.id)}</td>
-                    <td className="p-3">{states[visible[a.id]]}</td>
+                    <td className="p-3">{inMeeting(a.id) ? t.inMeeting : states[visible[a.id]]}</td>
                     <td className="p-3 text-muted">{taskOf(a.id)?.title ?? "—"}</td>
                   </tr>
                 ))}
@@ -183,9 +214,30 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
               </div>
               <p>
                 <span className="text-muted">{t.state}: </span>
-                {states[visible[sel.id]]}
+                {inMeeting(sel.id) ? t.inMeeting : states[visible[sel.id]]}
                 {live[sel.id]?.detail && <span className="text-muted"> ({live[sel.id]?.detail})</span>}
               </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-background p-2">
+                <span className="text-xs">
+                  <span className="font-medium">{t.focus}:</span> {sel.focus ? t.focusOn : t.focusOff}
+                </span>
+                <button
+                  onClick={async () => {
+                    setFocusError(false);
+                    const ok = await setFocusAction({ lang, agentId: sel.id, focus: !sel.focus });
+                    if (ok) router.refresh();
+                    else setFocusError(true);
+                  }}
+                  className="rounded-md border border-border px-2 py-1 text-xs"
+                >
+                  {sel.focus ? t.focusDisable : t.focusEnable}
+                </button>
+                {focusError && (
+                  <p role="alert" className="w-full text-xs text-danger">
+                    {t.focusError}
+                  </p>
+                )}
+              </div>
               {sel.roles.length > 0 && (
                 <p>
                   <span className="text-muted">{t.roles}: </span>

@@ -25,6 +25,7 @@ describe("distribución", () => {
         { id: "d2", name: "Vídeo", color: "#fff", agentIds: ["e", "a"] },
       ],
       allAgentIds: ["a", "b", "c", "d", "e", "f"],
+      roomsPerRow: 2,
     });
     expect(l.rooms.map((r) => r.id)).toEqual(["d1", "d2", COMMON_ROOM_ID]);
     // "a" sale en dos departamentos: solo tiene un escritorio (el primero).
@@ -42,6 +43,11 @@ describe("distribución", () => {
     expect(l.rooms[0].h).toBe(LAYOUT.roomHeader + 2 * LAYOUT.deskH + LAYOUT.roomPad);
     // Dos salas por fila: la tercera baja.
     expect(l.rooms[2].y).toBeGreaterThan(l.rooms[0].y);
+  });
+
+  it("con pocas salas pone una por fila (se ven más grandes)", () => {
+    const l = computeLayout({ ...base, departments: [{ id: "d1", name: "P", color: "#fff", agentIds: ["a"] }], allAgentIds: ["a", "b"] });
+    expect(l.rooms.map((r) => r.x)).toEqual([0, 0]);
   });
 
   it("sin departamentos muestra solo la zona común", () => {

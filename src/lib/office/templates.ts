@@ -9,7 +9,7 @@ import { createDepartment, setTeamMembers } from "./teams";
  * Plantilla del departamento de Programación (MVP): Arquitecto/a (líder), Desarrollador/a, Revisor/a y Tester,
  * con instrucciones para trabajar en el espacio de trabajo del equipo y terminar en un pull request.
  */
-type Role = { key: string; name: string; role: string; color: string; accessory: Accessory; prompt: string };
+type Role = { key: string; name: string; role: string; color: string; accessory: Accessory; focus: boolean; prompt: string };
 
 const COMMON =
   "Respondes en el idioma del encargo. Eres concreto: nada de relleno. Trabajas en el espacio de trabajo del equipo con la herramienta bash.";
@@ -21,6 +21,7 @@ export const PROGRAMMING_ROLES: Role[] = [
     role: "Arquitectura",
     color: "#3b6fd8",
     accessory: "glasses",
+    focus: false,
     prompt: `Eres el/la arquitecto/a y líder del equipo. ${COMMON}
 En tu paso: explora el repositorio (ls, cat, grep) para entender su estructura y convenciones, y escribe un plan técnico
 breve: qué archivos tocar, qué cambiar y cómo comprobarlo. No implementes tú el cambio.`,
@@ -31,6 +32,7 @@ breve: qué archivos tocar, qué cambiar y cómo comprobarlo. No implementes tú
     role: "Desarrollo",
     color: "#15803d",
     accessory: "headphones",
+    focus: true,
     prompt: `Eres el/la desarrollador/a. ${COMMON}
 En tu paso: implementa el plan editando los archivos (heredocs, sed). Sigue el estilo del proyecto, haz el cambio mínimo
 y completo, y termina explicando qué archivos cambiaste y por qué.`,
@@ -41,6 +43,7 @@ y completo, y termina explicando qué archivos cambiaste y por qué.`,
     role: "Revisión",
     color: "#7c3aed",
     accessory: "none",
+    focus: false,
     prompt: `Eres el/la revisor/a de código. ${COMMON}
 En tu paso: lee los archivos que cambió el equipo y busca errores, casos límite y riesgos de seguridad. Corrige tú mismo
 los problemas pequeños; enumera los que no puedas arreglar, con archivo y motivo.`,
@@ -51,6 +54,7 @@ los problemas pequeños; enumera los que no puedas arreglar, con archivo y motiv
     role: "Pruebas",
     color: "#c2410c",
     accessory: "cap",
+    focus: true,
     prompt: `Eres el/la tester. ${COMMON}
 En tu paso: añade o actualiza los tests del cambio siguiendo los que ya existan. Si el sandbox puede ejecutar comandos
 reales, ejecútalos y reporta el resultado; si no puede, dilo claramente: no afirmes que pasaron tests que no se ejecutaron.`,
@@ -80,6 +84,7 @@ export async function createProgrammingDepartment(
       model: opts.model,
       systemPrompt: r.prompt,
       appearance: { color: r.color, accessory: r.accessory },
+      focus: r.focus,
       createdBy: userId,
     });
   }

@@ -9,17 +9,21 @@ import { nextWanderDelayMs, pickWander, roomProps, stepToward, WALK_SPEED, type 
  * Regla de rendimiento de PixiJS: la geometría se dibuja UNA vez; las animaciones solo mueven/escalan,
  * tiñen o muestran/ocultan piezas ya dibujadas.
  *
- * Vida de la oficina: los agentes libres se levantan de vez en cuando (café, planta, pizarra o a charlar con un
- * compañero); las pantallas se encienden al trabajar; al pasarse el trabajo caminan con un bocadillo; al
- * completarse una tarea cae confeti. Con "reducir movimiento" no hay paseos ni confeti: solo estados.
+ * Comportamiento: cada agente está sentado en su puesto con su PC. Solo se levanta cuando hace falta:
+ * reuniones de equipo (planificación y cierre), pasar el trabajo a un compañero y, rara vez, una pausa para el
+ * café (nunca en modo enfoque). Con "reducir movimiento" no hay paseos ni confeti: solo estados.
  */
 export type Theme = { surface: string; foreground: string; muted: string; border: string; accent: string; danger: string };
+
+export type SceneAgent = { id: string; name: string; appearance: Appearance; focus: boolean; coder: boolean };
+export type SceneMeeting = { taskId: string; kind: "planning" | "closing"; agentIds: string[] };
 
 type Move = { to: Point; pauseMs: number; bubble?: string; prop?: "coffee" };
 
 type Avatar = {
   id: string;
   name: string;
+  focus: boolean;
   root: Container;
   body: Container;
   ring: Graphics;
@@ -29,23 +33,27 @@ type Avatar = {
   cup: Graphics;
   bubble: Container;
   bubbleText: Text;
-  screen: Graphics;
+  screenOff: Graphics;
+  screenLines: Container;
+  cursor: Graphics;
   desk: Desk;
   home: Point;
   state: AgentState;
   moves: Move[];
   pauseUntil: number;
   nextWanderAt: number;
+  /** Reunión en la que está (taskId) o null. */
+  meeting: string | null;
 };
 
 type Confetti = { g: Graphics; vx: number; vy: number; vr: number; until: number };
 
 const SKIN = 0xf2c9a0;
-/** Altura de los indicadores de estado sobre la cabeza. */
 const INDICATOR_Y = -50;
-const SCREEN_OFF = 0x2d3142;
-const SCREEN_ON = 0x7dd3fc;
+/** Pausa "infinita" (sentado en una reunión hasta que acabe). */
+const STAY = Number.POSITIVE_INFINITY;
 const CONFETTI_COLORS = [0xf59e0b, 0x3b6fd8, 0x15803d, 0xdb2777, 0x7c3aed];
+const CODE_COLORS = [0x7dd3fc, 0xf0abfc, 0xfde68a, 0x86efac, 0xcbd5e1];
 
 function num(hex: string): number {
   return parseInt(hex.replace("#", ""), 16);
@@ -55,6 +63,7 @@ export class OfficeScene {
   private world = new Container();
   private avatars = new Map<string, Avatar>();
   private props = new Map<string, RoomProps>();
+  private tableLabels = new Map<string, Text>();
   private confetti: Confetti[] = [];
   private selected: string | null = null;
   private elapsed = 0;
@@ -63,19 +72,19 @@ export class OfficeScene {
   constructor(
     private app: Application,
     private layout: OfficeLayout,
-    agents: { id: string; name: string; appearance: Appearance }[],
+    agents: SceneAgent[],
     private theme: Theme,
     private onSelect: (agentId: string) => void,
     private reducedMotion: boolean,
-    private labels: { yourTurn: string } = { yourTurn: "¡Te toca, {name}!" },
+    private labels: { yourTurn: string; planning: string; closing: string },
   ) {
+    this.world.sortableChildren = true;
     app.stage.addChild(this.world);
     this.drawRooms();
     const byId = new Map(agents.map((a) => [a.id, a]));
-    // Avatares ordenados por altura para que los de abajo se pinten delante.
-    for (const desk of [...layout.desks].sort((a, b) => a.y - b.y)) {
+    for (const desk of layout.desks) {
       const a = byId.get(desk.agentId);
-      if (a) this.drawDeskAndAvatar(a.id, a.name, a.appearance, desk);
+      if (a) this.drawWorkstation(a, desk);
     }
     this.fit(app.screen.width, app.screen.height);
     app.ticker.add(this.tick);
@@ -92,6 +101,11 @@ export class OfficeScene {
     );
   }
 
+  private add(g: Container, z: number) {
+    g.zIndex = z;
+    this.world.addChild(g);
+  }
+
   private drawRooms() {
     for (const r of this.layout.rooms) {
       const room = new Graphics()
@@ -103,11 +117,30 @@ export class OfficeScene {
         style: { fontFamily: "system-ui, sans-serif", fontSize: 16, fontWeight: "600", fill: 0x1c1b19 },
       });
       label.position.set(r.x + 18, r.y + 12);
-      this.world.addChild(room, label);
+      this.add(room, -1000);
+      this.add(label, -999);
 
       const p = roomProps(r);
       this.props.set(r.id, p);
-      // Pizarra con un par de garabatos.
+      // Mesa de reuniones ovalada con sus sillas.
+      const meeting = new Graphics();
+      for (const s of p.seats.slice(0, 6)) meeting.circle(s.x, s.y + 16, 9).fill({ color: 0x6b7280 });
+      meeting
+        .ellipse(p.table.x, p.table.y, 46, 26)
+        .fill({ color: 0xc8a27a })
+        .stroke({ width: 2, color: 0x8b6b4a })
+        .ellipse(p.table.x, p.table.y, 30, 14)
+        .fill({ color: 0xd8b791 });
+      this.add(meeting, p.table.y - 30);
+      const tl = new Text({ text: "", style: { fontFamily: "system-ui, sans-serif", fontSize: 11, fontWeight: "600", fill: 0x1c1b19 } });
+      tl.anchor.set(0.5);
+      // Rótulo debajo de la mesa: no tapa a quien se sienta arriba.
+      tl.position.set(p.table.x, p.table.y + 56);
+      tl.visible = false;
+      this.add(tl, 5000);
+      this.tableLabels.set(r.id, tl);
+
+      // Pizarra, planta y máquina de café.
       const board = new Graphics()
         .roundRect(p.board.x, p.board.y, 52, 30, 3)
         .fill({ color: 0xffffff })
@@ -117,7 +150,6 @@ export class OfficeScene {
         .moveTo(p.board.x + 8, p.board.y + 18)
         .lineTo(p.board.x + 28, p.board.y + 18)
         .stroke({ width: 2, color: 0x3b6fd8 });
-      // Planta en maceta.
       const plant = new Graphics()
         .roundRect(p.plant.x - 9, p.plant.y + 2, 18, 14, 3)
         .fill({ color: 0xb45309 })
@@ -125,7 +157,6 @@ export class OfficeScene {
         .circle(p.plant.x + 6, p.plant.y - 6, 9)
         .circle(p.plant.x, p.plant.y - 14, 8)
         .fill({ color: 0x15803d });
-      // Máquina de café.
       const coffee = new Graphics()
         .roundRect(p.coffee.x - 12, p.coffee.y - 20, 24, 34, 4)
         .fill({ color: 0x374151 })
@@ -133,41 +164,111 @@ export class OfficeScene {
         .fill({ color: 0x7dd3fc })
         .roundRect(p.coffee.x - 5, p.coffee.y + 2, 10, 8, 2)
         .fill({ color: 0xffffff });
-      this.world.addChild(board, plant, coffee);
+      this.add(board, -900);
+      this.add(plant, p.plant.y);
+      this.add(coffee, p.coffee.y);
     }
   }
 
-  private drawDeskAndAvatar(id: string, name: string, look: Appearance, desk: Desk) {
+  /** Puesto de trabajo: silla detrás, el agente sentado, y delante el escritorio con PC, teclado y torre. */
+  private drawWorkstation(a: SceneAgent, desk: Desk) {
     const { x, y } = desk;
-    // Escritorio y pantalla (la pantalla es una pieza aparte para poder "encenderla" con un tinte).
-    const deskG = new Graphics().roundRect(x - 44, y + 4, 88, 30, 6).fill({ color: 0xb08968 }).rect(x - 3, y + 8, 6, 4).fill({ color: 0x2d3142 });
-    const screen = new Graphics().roundRect(x - 18, y - 6, 36, 14, 3).fill({ color: 0xffffff });
-    screen.tint = SCREEN_OFF;
+    const ax = x - 10; // el agente se sienta un poco a la izquierda; el monitor queda a su derecha
+
+    const chair = new Graphics()
+      .roundRect(ax - 17, y - 52, 34, 40, 10)
+      .fill({ color: 0x374151 })
+      .roundRect(ax - 3, y - 12, 6, 10, 2)
+      .fill({ color: 0x1f2937 });
+    this.add(chair, y - 40);
+
+    // Escritorio (tapa + faldón) y torre del PC asomando por debajo.
+    const deskG = new Graphics()
+      .roundRect(x - 50, y - 6, 100, 12, 4)
+      .fill({ color: 0xc69c72 })
+      .roundRect(x - 46, y + 6, 92, 24, 3)
+      .fill({ color: 0xa9825c })
+      .roundRect(x - 42, y + 8, 14, 22, 2)
+      .fill({ color: 0x2d3142 })
+      .circle(x - 35, y + 13, 1.6)
+      .fill({ color: 0x7dd3fc })
+      // Teclado y ratón.
+      .roundRect(ax - 16, y - 4, 32, 6, 2)
+      .fill({ color: 0xe5e7eb })
+      .roundRect(ax + 20, y - 3, 6, 4, 2)
+      .fill({ color: 0xe5e7eb });
+    this.add(deskG, y + 10);
+
+    // Monitor: marco, pie y pantalla (apagada / con contenido).
+    const mx = x + 26;
+    const monitor = new Graphics()
+      .roundRect(mx - 22, y - 40, 44, 30, 3)
+      .fill({ color: 0x1f2937 })
+      .rect(mx - 3, y - 10, 6, 5)
+      .fill({ color: 0x1f2937 })
+      .roundRect(mx - 10, y - 6, 20, 3, 1)
+      .fill({ color: 0x1f2937 });
+    this.add(monitor, y + 11);
+    const screenOff = new Graphics().rect(mx - 19, y - 37, 38, 24).fill({ color: 0x111827 });
+    this.add(screenOff, y + 12);
+    // Contenido: líneas de código de colores (equipos de código) o un documento (resto).
+    const screenLines = new Container();
+    const bg = new Graphics().rect(mx - 19, y - 37, 38, 24).fill({ color: a.coder ? 0x0f172a : 0xf8fafc });
+    screenLines.addChild(bg);
+    const linesMask = new Graphics().rect(mx - 19, y - 37, 38, 24).fill({ color: 0xffffff });
+    const lines = new Container();
+    for (let i = 0; i < 10; i++) {
+      const indent = a.coder ? [0, 4, 8, 4, 8, 12, 4, 0, 4, 8][i] : 0;
+      const w = a.coder ? 8 + ((i * 7) % 18) : 14 + ((i * 5) % 16);
+      const color = a.coder ? CODE_COLORS[i % CODE_COLORS.length] : 0x94a3b8;
+      lines.addChild(new Graphics().roundRect(mx - 16 + indent, y - 34 + i * 4, w, 2, 1).fill({ color }));
+    }
+    lines.mask = linesMask;
+    screenLines.addChild(linesMask, lines);
+    const cursor = new Graphics().rect(mx - 16, y - 34, 2, 3).fill({ color: a.coder ? 0xffffff : 0x1f2937 });
+    screenLines.addChild(cursor);
+    screenLines.visible = false;
+    this.add(screenLines, y + 13);
+
+    // Señal de modo enfoque: piloto rojo de "no molestar" junto al monitor.
+    if (a.focus) {
+      const dnd = new Graphics()
+        .circle(x + 48, y - 10, 7)
+        .fill({ color: 0xdc2626, alpha: 0.25 })
+        .circle(x + 48, y - 10, 4.5)
+        .fill({ color: 0xdc2626 })
+        .rect(x + 45.5, y - 10.8, 5, 1.6)
+        .fill({ color: 0xffffff });
+      this.add(dnd, y + 14);
+    }
+
     const label = new Text({
-      text: name.length > 16 ? `${name.slice(0, 15)}…` : name,
+      text: a.name.length > 16 ? `${a.name.slice(0, 15)}…` : a.name,
       style: { fontFamily: "system-ui, sans-serif", fontSize: 12, fill: 0x1c1b19 },
     });
     label.anchor.set(0.5, 0);
-    label.position.set(x, y + 38);
+    label.position.set(x, y + 33);
+    this.add(label, y + 15);
 
+    // Avatar (sentado: el escritorio tapa la parte de abajo del cuerpo).
     const root = new Container();
-    root.position.set(x, y - 22);
+    const home = { x: ax, y: y - 26 };
+    root.position.set(home.x, home.y);
     root.eventMode = "static";
     root.cursor = "pointer";
-    root.on("pointertap", () => this.onSelect(id));
+    root.on("pointertap", () => this.onSelect(a.id));
 
     const ring = new Graphics().circle(0, -2, 30).stroke({ width: 3, color: num(this.theme.accent) });
     ring.visible = false;
-
     const body = new Container();
-    const color = num(look.color);
-    const torso = new Graphics().roundRect(-16, 0, 32, 26, 10).fill({ color });
+    const color = num(a.appearance.color);
+    const torso = new Graphics().roundRect(-16, 0, 32, 30, 10).fill({ color });
     const head = new Graphics().circle(0, -12, 12).fill({ color: SKIN });
     const hand = new Graphics().roundRect(14, -6, 7, 18, 3).fill({ color });
     hand.visible = false;
     const cup = new Graphics().roundRect(14, 6, 9, 10, 2).fill({ color: 0xffffff }).stroke({ width: 1.5, color: 0x6b4f3a });
     cup.visible = false;
-    body.addChild(torso, head, this.accessory(look.accessory, color), hand, cup);
+    body.addChild(torso, head, this.accessory(a.appearance.accessory, color), hand, cup);
 
     const indicators = {
       thinking: new Container(),
@@ -206,22 +307,21 @@ export class OfficeScene {
       root.addChild(ind);
     }
 
-    // Bocadillo de diálogo (al pasarse el trabajo o al charlar).
     const bubble = new Container();
     const bubbleText = new Text({ text: "", style: { fontFamily: "system-ui, sans-serif", fontSize: 11, fill: 0x1c1b19 } });
     bubbleText.anchor.set(0.5);
-    const bubbleBg = new Graphics();
-    bubble.addChild(bubbleBg, bubbleText);
+    bubble.addChild(new Graphics(), bubbleText);
     bubble.position.set(0, INDICATOR_Y - 4);
     bubble.visible = false;
     root.addChild(bubble);
 
     root.addChildAt(ring, 0);
     root.addChild(body);
-    this.world.addChild(deskG, screen, label, root);
-    this.avatars.set(id, {
-      id,
-      name,
+    this.add(root, home.y + 20);
+    this.avatars.set(a.id, {
+      id: a.id,
+      name: a.name,
+      focus: a.focus,
       root,
       body,
       ring,
@@ -231,13 +331,16 @@ export class OfficeScene {
       cup,
       bubble,
       bubbleText,
-      screen,
+      screenOff,
+      screenLines,
+      cursor,
       desk,
-      home: { x: root.x, y: root.y },
+      home,
       state: "idle",
       moves: [],
       pauseUntil: 0,
       nextWanderAt: nextWanderDelayMs(Math.random),
+      meeting: null,
     });
   }
 
@@ -270,9 +373,12 @@ export class OfficeScene {
     }
     a.bubbleText.text = text;
     const w = Math.max(40, a.bubbleText.width + 14);
-    const bg = a.bubble.children[0] as Graphics;
-    bg.clear().roundRect(-w / 2, -11, w, 22, 11).fill({ color: 0xffffff }).stroke({ width: 1.5, color: 0x8a877f });
+    (a.bubble.children[0] as Graphics).clear().roundRect(-w / 2, -11, w, 22, 11).fill({ color: 0xffffff }).stroke({ width: 1.5, color: 0x8a877f });
     a.bubble.visible = true;
+  }
+
+  private isWorking(s: AgentState) {
+    return s === "thinking" || s === "using_tool" || s === "waiting_approval";
   }
 
   /** Estado visible de cada agente (los que no aparezcan, libres). */
@@ -283,10 +389,12 @@ export class OfficeScene {
       a.state = s;
       for (const [k, ind] of Object.entries(a.indicators)) ind.visible = k === s;
       a.hand.visible = s === "waiting_approval";
-      const working = s === "thinking" || s === "using_tool" || s === "waiting_approval";
-      a.screen.tint = working ? SCREEN_ON : SCREEN_OFF;
-      // Si le toca trabajar mientras paseaba, vuelve a su sitio de inmediato.
-      if (s !== "idle" && s !== "handing_off" && s !== "done" && a.moves.length > 0) {
+      // La pantalla se enciende cuando trabaja en su puesto.
+      const atDesk = a.meeting === null;
+      a.screenLines.visible = this.isWorking(s) && atDesk;
+      a.screenOff.visible = !a.screenLines.visible;
+      // Si le toca trabajar mientras estaba en una pausa, vuelve a su puesto (las reuniones no se interrumpen).
+      if (this.isWorking(s) && a.meeting === null && a.moves.length > 0) {
         a.moves = [{ to: a.home, pauseMs: 0 }];
         a.pauseUntil = 0;
         a.cup.visible = false;
@@ -296,13 +404,60 @@ export class OfficeScene {
     }
   }
 
+  /** Reuniones activas: los asistentes van a la mesa de su sala y se quedan hasta que acaba. */
+  setMeetings(meetings: SceneMeeting[]) {
+    const seated = new Map<string, string>(); // agentId → taskId
+    const shownRooms = new Map<string, string>(); // roomId → texto del rótulo
+    for (const m of meetings) {
+      const first = this.avatars.get(m.agentIds[0]);
+      if (!first) continue;
+      const props = this.props.get(first.desk.roomId);
+      if (!props) continue;
+      shownRooms.set(first.desk.roomId, m.kind === "planning" ? this.labels.planning : this.labels.closing);
+      m.agentIds.forEach((id, i) => {
+        const a = this.avatars.get(id);
+        if (!a || seated.has(id)) return;
+        seated.set(id, m.taskId);
+        if (a.meeting === m.taskId) return;
+        a.meeting = m.taskId;
+        a.screenLines.visible = false;
+        a.screenOff.visible = true;
+        a.cup.visible = false;
+        this.say(a, null);
+        const seat = props.seats[i % props.seats.length];
+        if (this.reducedMotion) a.root.position.set(seat.x, seat.y);
+        else {
+          a.moves = [{ to: seat, pauseMs: STAY }];
+          a.pauseUntil = 0;
+        }
+      });
+    }
+    for (const a of this.avatars.values()) {
+      if (a.meeting !== null && !seated.has(a.id)) {
+        a.meeting = null;
+        if (this.reducedMotion) a.root.position.set(a.home.x, a.home.y);
+        else {
+          a.moves = [{ to: a.home, pauseMs: 0 }];
+          a.pauseUntil = 0;
+        }
+        a.screenLines.visible = this.isWorking(a.state);
+        a.screenOff.visible = !a.screenLines.visible;
+      }
+    }
+    for (const [roomId, label] of this.tableLabels) {
+      const text = shownRooms.get(roomId);
+      label.visible = Boolean(text);
+      if (text) label.text = text;
+    }
+  }
+
   /** Al pasar el trabajo: camina hasta el siguiente, le dice "¡Te toca!" y vuelve. */
   handoff(fromId: string, toId: string) {
     const from = this.avatars.get(fromId);
     const to = this.avatars.get(toId);
-    if (!from || !to || this.reducedMotion) return;
+    if (!from || !to || this.reducedMotion || from.meeting || to.meeting) return;
     from.moves = [
-      { to: { x: to.home.x - 36, y: to.home.y }, pauseMs: 1400, bubble: this.labels.yourTurn.replace("{name}", to.name) },
+      { to: { x: to.home.x - 36, y: to.home.y + 6 }, pauseMs: 1400, bubble: this.labels.yourTurn.replace("{name}", to.name) },
       { to: from.home, pauseMs: 0 },
     ];
     from.pauseUntil = 0;
@@ -316,7 +471,7 @@ export class OfficeScene {
       for (let i = 0; i < 40; i++) {
         const g = new Graphics().rect(-3, -2, 6, 4).fill({ color: CONFETTI_COLORS[i % CONFETTI_COLORS.length] });
         g.position.set(r.x + Math.random() * r.w, r.y + 10);
-        this.world.addChild(g);
+        this.add(g, 6000);
         this.confetti.push({
           g,
           vx: (Math.random() - 0.5) * 60,
@@ -338,20 +493,17 @@ export class OfficeScene {
     }
   }
 
-  private startWander(a: Avatar) {
+  /** Pausa ocasional (casi siempre café). Una sola persona a la vez y nunca quien está en enfoque. */
+  private maybeWander(a: Avatar) {
+    if (a.focus || a.meeting || a.state !== "idle" || a.moves.length > 0) return;
+    if ([...this.avatars.values()].some((o) => o !== a && o.moves.length > 0 && o.meeting === null)) return;
     const props = this.props.get(a.desk.roomId);
     if (!props) return;
     const w = pickWander(a.desk, this.layout.desks, props, Math.random);
     const mate = w.kind === "chat" ? this.avatars.get(w.withAgentId) : undefined;
-    // No molestar a un compañero que está trabajando.
-    if (mate && mate.state !== "idle") return;
+    if (mate && (mate.state !== "idle" || mate.focus || mate.meeting)) return;
     a.moves = [
-      {
-        to: w.at,
-        pauseMs: 2200 + Math.random() * 1800,
-        prop: w.kind === "coffee" ? "coffee" : undefined,
-        bubble: w.kind === "chat" ? "…" : undefined,
-      },
+      { to: w.at, pauseMs: 2500 + Math.random() * 2000, prop: w.kind === "coffee" ? "coffee" : undefined, bubble: w.kind === "chat" ? "…" : undefined },
       { to: a.home, pauseMs: 0 },
     ];
   }
@@ -360,7 +512,6 @@ export class OfficeScene {
     this.elapsed += t.deltaMS;
     const time = this.elapsed / 1000;
 
-    // Confeti (aunque haya "reducir movimiento" no se crea; aquí solo se anima el que exista).
     this.confetti = this.confetti.filter((c) => {
       if (this.elapsed > c.until) {
         c.g.destroy();
@@ -374,45 +525,49 @@ export class OfficeScene {
       return true;
     });
 
+    for (const a of this.avatars.values()) {
+      // Pantalla: el código "se escribe" (las líneas suben) y el cursor parpadea.
+      if (a.screenLines.visible) {
+        const lines = a.screenLines.children[2] as Container;
+        if (!this.reducedMotion) lines.y = -((time * 6) % 16);
+        a.cursor.visible = Math.floor(time * 2) % 2 === 0;
+      }
+    }
     if (this.reducedMotion) return;
+
     for (const a of this.avatars.values()) {
       const walking = a.moves.length > 0 && this.elapsed >= a.pauseUntil;
       const working = a.state === "thinking" || a.state === "using_tool";
-      a.body.y = walking ? Math.abs(Math.sin(time * 14)) * -2.5 : working ? Math.sin(time * 8) * 1.5 : Math.sin(time * 2) * 0.8;
+      a.body.y = walking ? Math.abs(Math.sin(time * 14)) * -2.5 : working ? Math.sin(time * 8) * 1 : Math.sin(time * 1.5) * 0.6;
       if (a.state === "thinking") a.dots.forEach((d, i) => (d.alpha = 0.3 + 0.7 * Math.max(0, Math.sin(time * 5 - i * 0.8))));
       if (a.state === "waiting_approval") a.indicators.waiting_approval.y = INDICATOR_Y - Math.abs(Math.sin(time * 4)) * 6;
-      if (a.state === "using_tool") {
-        a.indicators.using_tool.rotation = time * 3;
-        a.screen.alpha = 0.75 + 0.25 * Math.sin(time * 20); // la pantalla "parpadea" al ejecutar
-      } else {
-        a.screen.alpha = 1;
-      }
+      if (a.state === "using_tool") a.indicators.using_tool.rotation = time * 3;
 
-      // Paseos: los libres se levantan de vez en cuando.
-      if (a.state === "idle" && a.moves.length === 0 && this.elapsed >= a.nextWanderAt) {
-        this.startWander(a);
+      if (a.state === "idle" && this.elapsed >= a.nextWanderAt) {
+        this.maybeWander(a);
         a.nextWanderAt = this.elapsed + nextWanderDelayMs(Math.random);
       }
 
       if (a.moves.length > 0 && this.elapsed >= a.pauseUntil) {
         const move = a.moves[0];
         const { pos, arrived } = stepToward({ x: a.root.x, y: a.root.y }, move.to, (WALK_SPEED * t.deltaMS) / 1000);
-        if (pos.x !== a.root.x) a.body.scale.x = pos.x < a.root.x ? -1 : 1; // mira hacia donde camina
+        if (pos.x !== a.root.x) a.body.scale.x = pos.x < a.root.x ? -1 : 1;
         a.root.position.set(pos.x, pos.y);
+        // Profundidad: delante o detrás de los escritorios según dónde esté.
+        a.root.zIndex = pos.y + 20;
         if (arrived) {
           a.moves.shift();
           a.pauseUntil = this.elapsed + move.pauseMs;
           if (move.prop === "coffee") a.cup.visible = true;
           this.say(a, move.bubble ?? null);
-          if (a.moves.length === 0) {
-            // De vuelta en su sitio.
-            a.body.scale.x = 1;
-            a.cup.visible = false;
-            this.say(a, null);
+          if (a.moves.length === 0 || move.pauseMs === STAY) {
+            if (a.moves.length === 0) a.body.scale.x = 1;
+            if (a.moves.length === 0) a.cup.visible = false;
+            if (move.pauseMs !== STAY) this.say(a, null);
           }
+          if (move.pauseMs === STAY) a.moves = [];
         }
       } else if (a.moves.length > 0 && a.pauseUntil - this.elapsed < 300) {
-        // Se termina la pausa: cierra el bocadillo antes de irse.
         this.say(a, null);
       }
     }

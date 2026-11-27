@@ -9,6 +9,8 @@ export type LayoutInput = {
   allAgentIds: string[];
   commonRoomName: string;
   commonRoomColor: string;
+  /** Salas por fila. Por defecto: 1 si hay hasta 3 salas (se ven más grandes), 2 si hay más. */
+  roomsPerRow?: number;
 };
 
 export type Room = { id: string; name: string; color: string; x: number; y: number; w: number; h: number };
@@ -24,6 +26,8 @@ export const LAYOUT = {
   gap: 28,
   roomsPerRow: 2,
   minRoomW: 3 * 130 + 2 * 24,
+  /** Zona de reuniones a la derecha de los escritorios (mesa + sillas). */
+  meetingW: 190,
 } as const;
 
 export const COMMON_ROOM_ID = "__common__";
@@ -45,16 +49,17 @@ export function computeLayout(input: LayoutInput): OfficeLayout {
   const sizeOf = (n: number) => {
     const rows = Math.max(1, Math.ceil(n / LAYOUT.perRow));
     return {
-      w: LAYOUT.minRoomW,
+      w: LAYOUT.minRoomW + LAYOUT.meetingW,
       h: LAYOUT.roomHeader + rows * LAYOUT.deskH + LAYOUT.roomPad,
     };
   };
 
+  const perRow = input.roomsPerRow ?? (groups.length <= 3 ? 1 : LAYOUT.roomsPerRow);
   const rooms: Room[] = [];
   const desks: Desk[] = [];
   let y = 0;
-  for (let i = 0; i < groups.length; i += LAYOUT.roomsPerRow) {
-    const row = groups.slice(i, i + LAYOUT.roomsPerRow);
+  for (let i = 0; i < groups.length; i += perRow) {
+    const row = groups.slice(i, i + perRow);
     const rowH = Math.max(...row.map((g) => sizeOf(g.agentIds.length).h));
     row.forEach((g, j) => {
       const { w } = sizeOf(g.agentIds.length);
@@ -72,7 +77,7 @@ export function computeLayout(input: LayoutInput): OfficeLayout {
     y += rowH + LAYOUT.gap;
   }
 
-  const width = rooms.length ? Math.max(...rooms.map((r) => r.x + r.w)) : LAYOUT.minRoomW;
+  const width = rooms.length ? Math.max(...rooms.map((r) => r.x + r.w)) : LAYOUT.minRoomW + LAYOUT.meetingW;
   const height = Math.max(y - LAYOUT.gap, LAYOUT.roomHeader + LAYOUT.deskH);
   return { width, height, rooms, desks };
 }

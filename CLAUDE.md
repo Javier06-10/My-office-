@@ -99,3 +99,8 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
 - MCP de GitHub en tareas (`src/lib/github/mcp.ts`): solo lectura doble (cabecera + token de lectura limitado
   al repo). Sin verificar contra GitHub real si acepta tokens de instalación (cae al token del usuario).
 - Oficina viva: el movimiento puro está en `office-map/motion.ts` (probado); la escena solo lo pinta.
+- Oficina realista: cada agente sentado en su puesto (silla, escritorio, PC con pantalla visible: código en
+  equipos de código). Solo se levanta para reuniones, para pasar trabajo y, rara vez (3–7 min, uno a la vez),
+  a por café; nunca en `agent.focus` (modo enfoque, piloto rojo en su mesa).
+- Reuniones (`src/lib/office/meetings.ts`, puro y probado): planificación desde `planning` hasta el plan listo
+  (mín. 12 s; termina en el acto si la tarea arranca) y cierre de 6 s al completar. `task.status` lleva `teamId`.

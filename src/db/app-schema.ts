@@ -77,6 +77,8 @@ export const agent = pgTable(
     temperature: real("temperature"),
     /** Aspecto en la oficina visual: `{ color, accessory }` (ver src/lib/office/appearance.ts). */
     appearance: jsonb("appearance"),
+    /** Modo enfoque: en la oficina visual no se levanta ni le interrumpen. */
+    focus: boolean("focus").notNull().default(false),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     ...timestamps,
   },

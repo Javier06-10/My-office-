@@ -1,0 +1,1 @@
+ALTER TABLE "agent" ADD COLUMN "focus" boolean DEFAULT false NOT NULL;

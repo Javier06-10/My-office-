@@ -50,6 +50,13 @@
       "when": 1795821270934,
       "tag": "0006_github_varias_instalaciones",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795822420621,
+      "tag": "0007_agente_enfoque",
+      "breakpoints": true
     }
   ]
 }

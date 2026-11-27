@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Appearance } from "@/lib/office/appearance";
 import type { AgentState } from "@/lib/office/events";
 import type { OfficeLayout } from "@/lib/office/layout";
-import type { OfficeScene, Theme } from "./scene";
+import type { OfficeScene, SceneAgent, SceneMeeting, Theme } from "./scene";
 
 type Props = {
   layout: OfficeLayout;
-  agents: { id: string; name: string; appearance: Appearance }[];
+  agents: SceneAgent[];
+  meetings: SceneMeeting[];
   states: Record<string, AgentState>;
   selected: string | null;
   onSelect: (agentId: string) => void;
@@ -17,7 +17,7 @@ type Props = {
   /** Última tarea completada a celebrar (cambia de `key` en cada evento). */
   celebrate: { key: number; agentIds: string[] } | null;
   label: string;
-  yourTurn: string;
+  labels: { yourTurn: string; planning: string; closing: string };
 };
 
 function readTheme(el: HTMLElement): Theme {
@@ -37,15 +37,17 @@ function readTheme(el: HTMLElement): Theme {
  * Lienzo PixiJS de la oficina. PixiJS se carga solo en el navegador. La escena se reconstruye si cambia la
  * distribución o los agentes; los estados, la selección y los traspasos se aplican sin reconstruir.
  */
-export function OfficeMap({ layout, agents, states, selected, onSelect, handoff, celebrate, label, yourTurn }: Props) {
+export function OfficeMap({ layout, agents, meetings, states, selected, onSelect, handoff, celebrate, label, labels }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const onSelectRef = useRef(onSelect);
   const statesRef = useRef(states);
   const selectedRef = useRef(selected);
-  const yourTurnRef = useRef(yourTurn);
+  const labelsRef = useRef(labels);
+  const meetingsRef = useRef(meetings);
   useEffect(() => {
-    yourTurnRef.current = yourTurn;
+    labelsRef.current = labels;
+    meetingsRef.current = meetings;
     onSelectRef.current = onSelect;
     statesRef.current = states;
     selectedRef.current = selected;
@@ -81,10 +83,9 @@ export function OfficeMap({ layout, agents, states, selected, onSelect, handoff,
       app.canvas.setAttribute("aria-hidden", "true");
       host.appendChild(app.canvas);
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const scene = new OfficeScene(app, layout, agents, readTheme(host), (id) => onSelectRef.current(id), reduced, {
-        yourTurn: yourTurnRef.current,
-      });
+      const scene = new OfficeScene(app, layout, agents, readTheme(host), (id) => onSelectRef.current(id), reduced, labelsRef.current);
       scene.setStates(statesRef.current);
+      scene.setMeetings(meetingsRef.current);
       scene.select(selectedRef.current);
       sceneRef.current = scene;
       app.renderer.on("resize", (w, h) => scene.fit(w, h));
@@ -105,6 +106,10 @@ export function OfficeMap({ layout, agents, states, selected, onSelect, handoff,
   useEffect(() => {
     sceneRef.current?.select(selected);
   }, [selected]);
+
+  useEffect(() => {
+    sceneRef.current?.setMeetings(meetings);
+  }, [meetings]);
 
   useEffect(() => {
     if (handoff) sceneRef.current?.handoff(handoff.from, handoff.to);

@@ -8,6 +8,15 @@ const schema = z.object({
     .refine((v) => /^(postgres(ql)?|pglite):\/\//.test(v), "Debe empezar por postgres:// o pglite://"),
   BETTER_AUTH_SECRET: z.string().min(32, "Usa al menos 32 caracteres aleatorios"),
   BETTER_AUTH_URL: z.url(),
+  /** 32 bytes en base64url: cifra las claves de API guardadas en la BD. Si se pierde, hay que volver a meterlas. */
+  ENCRYPTION_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, "base64url").length === 32, "Deben ser 32 bytes en base64url"),
+  /** Claves de la plataforma (versión alojada). Opcionales: se usan si la organización no tiene la suya. */
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  OPENAI_API_KEY: z.string().min(1).optional(),
+  /** "true" activa el proveedor de eco "demo"; "false" lo apaga. Por defecto: activo salvo en producción. */
+  MYOFICINA_DEMO_PROVIDER: z.enum(["true", "false"]).optional(),
 });
 
 export type ServerEnv = z.infer<typeof schema>;

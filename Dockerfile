@@ -13,6 +13,7 @@ COPY . .
 ENV DATABASE_URL=postgres://build:build@localhost:5432/build \
     BETTER_AUTH_SECRET=build-time-placeholder-not-a-real-secret-000 \
     BETTER_AUTH_URL=http://localhost:3000 \
+    ENCRYPTION_KEY=YnVpbGQtdGltZS1wbGFjZWhvbGRlci0zMi1ieXRlcyE \
     NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 

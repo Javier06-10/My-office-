@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { getDictionary, getLocale } from "@/i18n/dictionaries";
 import { LanguageSwitcher } from "./language-switcher";
 
@@ -12,7 +12,10 @@ export async function SiteHeader({ children }: { children?: ReactNode }) {
       </Link>
       <div className="flex items-center gap-4">
         {children}
-        <LanguageSwitcher current={lang} label={dict.common.language} />
+        {/* usePathname() es dato de la petición en rutas con parámetros: va en Suspense (Next 16). */}
+        <Suspense fallback={<span className="w-16 text-sm text-muted">{lang.toUpperCase()}</span>}>
+          <LanguageSwitcher current={lang} label={dict.common.language} />
+        </Suspense>
       </div>
     </header>
   );

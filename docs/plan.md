@@ -82,8 +82,8 @@ proveedores distintos de Anthropic/OpenAI.
 ## 7. Fases
 | Fase | Contenido | Resultado visible |
 |---|---|---|
-| 0 | Repo, CLA, Docker, auth, organizaciones, i18n ES/EN, CI | Login bilingüe y oficina vacía |
-| 1 | Motor de agente único (Anthropic + OpenAI): prompt, streaming, historial | Chatear con 1 agente configurable |
+| 0 ✅ | Repo, CLA, Docker, auth, organizaciones, i18n ES/EN, CI | Login bilingüe y oficina vacía |
+| 1 ✅ | Motor de agente único (Anthropic + OpenAI + demo): claves cifradas por organización, prompt, temperatura, streaming, historial | Chatear con agentes configurables (hecho 27-nov) |
 | 2 | Herramientas MCP y skills por agente | El agente usa GitHub/archivos y skills cargadas |
 | 3 | Equipos y orquestación (cola, pasos, aprobación humana) + **bus de eventos de estado** | Varios agentes colaborando en una tarea |
 | 4 | **Oficina visual** (en paralelo a 2-3, consume el bus de eventos): plano, salas, avatares, animaciones, panel del agente, personalización | La oficina cobra vida |

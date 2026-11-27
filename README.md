@@ -6,11 +6,11 @@ Marketing…), añade equipos de agentes preconfigurados y hazlos más profesion
 
 *Your office, organized by departments, staffed by AI agent teams. Open source (AGPL-3.0).*
 
-> Estado: **fase 0** (base: cuentas, organizaciones, idiomas ES/EN). Plan completo en [docs/plan.md](docs/plan.md).
+> Estado: **fase 1** (cuentas, organizaciones, ES/EN y agentes con chat en streaming: Anthropic, OpenAI y un proveedor demo sin clave). Plan completo en [docs/plan.md](docs/plan.md).
 
 ## Probarlo en local
 ```bash
-cp .env.example .env      # pon un BETTER_AUTH_SECRET aleatorio
+cp .env.example .env      # pon BETTER_AUTH_SECRET y ENCRYPTION_KEY aleatorios
 npm install
 npm run db:migrate        # BD local embebida (PGlite), sin instalar Postgres
 npm run dev               # http://localhost:3000
@@ -18,7 +18,7 @@ npm run dev               # http://localhost:3000
 
 ## Auto-alojarlo (Docker)
 ```bash
-cp .env.example .env      # define BETTER_AUTH_SECRET y, si quieres, POSTGRES_PASSWORD
+cp .env.example .env      # define BETTER_AUTH_SECRET, ENCRYPTION_KEY y, si quieres, POSTGRES_PASSWORD
 docker compose up -d      # Postgres + migraciones + app en http://localhost:3000
 ```
 

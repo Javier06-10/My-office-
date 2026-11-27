@@ -13,8 +13,12 @@
     "db:migrate": "tsx scripts/migrate.mts"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.110",
+    "@ai-sdk/openai": "^4.0.125",
+    "@ai-sdk/react": "^4.0.188",
     "@electric-sql/pglite": "^0.6.1",
     "@formatjs/intl-localematcher": "^0.10.3",
+    "ai": "^7.0.183",
     "better-auth": "^1.7.28",
     "drizzle-orm": "^0.45.4",
     "negotiator": "^1.1.0",

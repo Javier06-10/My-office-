@@ -8,7 +8,7 @@
 
 ## Entorno local (sin instalar Postgres)
 ```bash
-cp .env.example .env        # y pon un BETTER_AUTH_SECRET aleatorio
+cp .env.example .env        # y pon BETTER_AUTH_SECRET y ENCRYPTION_KEY aleatorios
 npm install
 npm run db:migrate          # crea la BD local en .data/ (PGlite)
 npm run dev                 # http://localhost:3000

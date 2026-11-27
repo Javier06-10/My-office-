@@ -27,6 +27,7 @@ jobs:
       DATABASE_URL: postgres://myoficina:myoficina@localhost:5432/myoficina
       BETTER_AUTH_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
       BETTER_AUTH_URL: http://localhost:3000
+      ENCRYPTION_KEY: Y2ktb25seS1rZXktMzItYnl0ZXMtbG9uZy0wMDAwMDA
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

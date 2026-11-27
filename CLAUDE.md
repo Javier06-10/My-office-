@@ -27,3 +27,19 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
   (empaquetado rompe su .wasm). Cambio de esquema → `npm run db:generate` + commitear `drizzle/`.
 - `src/db/auth-schema.ts` replica las tablas de Better Auth a mano: al actualizar better-auth o añadir un
   plugin, comparar con `getAuthTables()` antes de migrar.
+- **PGlite = un solo proceso.** Con `npm run dev` abierto NO ejecutar `db:migrate` ni scripts contra
+  `.data/`: parar el servidor primero (si no, la BD local queda inconsistente; ya pasó).
+- `usePathname()`/`useSearchParams()` en Client Components = dato de la petición: envolver en `<Suspense>`
+  o el build falla en rutas con parámetros. Next 16 conserva rutas previas ocultas (`<Activity>`):
+  no usar `id` fijos en componentes que pueden convivir dos veces → `useId()`.
+
+## Agentes y proveedores (fase 1)
+- AI SDK v7: leer `node_modules/ai/docs/`. NUNCA usar el proveedor global ni modelos como string
+  (`model: 'openai/...'` va al Vercel AI Gateway): instanciar `createAnthropic/createOpenAI({ apiKey })`
+  por petición en `src/lib/providers/index.ts`.
+- Clave: primero la de la organización (cifrada, `provider_credential`), si no la de la plataforma
+  (`ANTHROPIC_API_KEY`/`OPENAI_API_KEY`). `ENCRYPTION_KEY` perdida = claves irrecuperables.
+- Proveedor `demo` (eco, sin red): activo salvo en producción; sirve para probar sin claves.
+- Todo acceso a datos de una organización pasa por `getOrgContext()` y filtra por `organizationId`.
+  Las conversaciones son privadas de su usuario. `/api/chat` recibe solo el mensaje nuevo; el historial
+  sale de la BD y el id del mensaje del usuario lo pone el servidor.

@@ -21,6 +21,8 @@ export async function disconnectGitHubAction(formData: FormData) {
   if (!isLocale(lang)) return;
   const ctx = await getOrgContext(await headers());
   if (!ctx || !canManage(ctx)) return;
-  await deleteInstallation(ctx.organizationId);
+  const installationId = String(formData.get("installationId") ?? "");
+  if (!/^\d+$/.test(installationId)) return;
+  await deleteInstallation(ctx.organizationId, installationId);
   revalidatePath(`/${lang}/office`, "layout");
 }

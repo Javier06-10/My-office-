@@ -93,3 +93,9 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
 - `createBashTool` es ASÍNCRONO (devuelve promesa): esperar antes de pasarlo como herramienta.
 - Probar sin claves: el demo ejecuta la primera línea `/herramienta {json}` del mensaje; en tareas, pon el
   comando como encargo (p. ej. `/bash {"command":"echo hola > a.txt"}`).
+- GitHub (ampliado): «Continuar con GitHub» (Better Auth, OAuth de la App, tokens cifrados), varias
+  instalaciones por organización (`github_installation` PK org+installation) y `team.githubInstallationId`.
+  Importar repo = verificar con el token del USUARIO instalación y repo antes de vincular.
+- MCP de GitHub en tareas (`src/lib/github/mcp.ts`): solo lectura doble (cabecera + token de lectura limitado
+  al repo). Sin verificar contra GitHub real si acepta tokens de instalación (cae al token del usuario).
+- Oficina viva: el movimiento puro está en `office-map/motion.ts` (probado); la escena solo lo pinta.

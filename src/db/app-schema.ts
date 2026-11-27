@@ -240,6 +240,8 @@ export const team = pgTable(
     workspace: boolean("workspace").notNull().default(false),
     /** Repositorio de GitHub "owner/repo" (vía la GitHub App de la organización), o null. */
     repoFullName: text("repo_full_name"),
+    /** Instalación de la GitHub App de la que sale el repo (debe estar vinculada a la organización). */
+    githubInstallationId: text("github_installation_id"),
     baseBranch: text("base_branch"),
     /** Abrir el PR sin pedir permiso al terminar (por defecto: pide aprobación). */
     autoPr: boolean("auto_pr").notNull().default(false),
@@ -358,15 +360,20 @@ export const job = pgTable(
 );
 
 /** Instalación de la GitHub App vinculada a una organización (verificada contra el usuario que la instaló). */
-export const githubInstallation = pgTable("github_installation", {
-  organizationId: text("organization_id")
-    .primaryKey()
-    .references(() => organization.id, { onDelete: "cascade" }),
-  installationId: text("installation_id").notNull(),
-  accountLogin: text("account_login").notNull(),
-  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
-  ...timestamps,
-});
+export const githubInstallation = pgTable(
+  "github_installation",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    installationId: text("installation_id").notNull(),
+    accountLogin: text("account_login").notNull(),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  // Una organización puede vincular varias cuentas de GitHub (personal, empresa…).
+  (t) => [primaryKey({ columns: [t.organizationId, t.installationId] })],
+);
 
 /**
  * Cambio de un archivo hecho por los agentes en una tarea, respecto al commit base.

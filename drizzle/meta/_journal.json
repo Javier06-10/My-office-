@@ -43,6 +43,13 @@
       "when": 1795819212341,
       "tag": "0005_fase5_github_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795821270934,
+      "tag": "0006_github_varias_instalaciones",
+      "breakpoints": true
     }
   ]
 }

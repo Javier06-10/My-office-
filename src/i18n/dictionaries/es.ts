@@ -34,6 +34,8 @@ const es = {
     toLogin: "¿Ya tienes cuenta? Entra",
     errorGeneric: "No se pudo completar. Revisa los datos e inténtalo de nuevo.",
     errorCredentials: "Correo o contraseña incorrectos.",
+    continueWithGitHub: "Continuar con GitHub",
+    or: "o",
   },
   onboarding: {
     title: "Ponle nombre a tu organización",
@@ -298,6 +300,7 @@ const es = {
     noAgents: "Aún no hay agentes en la oficina.",
     live: "En vivo",
     announce: "{name}: {state}",
+    yourTurn: "¡Te toca, {name}!",
   },
   appearance: {
     title: "Aspecto en la oficina",
@@ -367,6 +370,30 @@ const es = {
       failed: "GitHub rechazó la operación. Revisa permisos de la App y la rama base.",
     },
     noRepo: "Este equipo no tiene repositorio: los cambios se muestran aquí pero no se puede abrir un PR.",
+  },
+  importRepo: {
+    title: "Importar repositorio de Git",
+    subtitle: "Elige el repositorio en el que trabajará el equipo. El equipo podrá leer todo su código y proponer pull requests.",
+    loginTitle: "Conecta tu cuenta de GitHub",
+    loginBody: "Inicia sesión con GitHub para ver tus repositorios, igual que en Vercel o Render.",
+    account: "Cuenta de GitHub",
+    search: "Buscar…",
+    import: "Importar",
+    private: "Privado",
+    updated: "actualizado",
+    noRepos: "No hay repositorios que coincidan.",
+    noInstallations: "La GitHub App aún no está instalada en ninguna de tus cuentas.",
+    install: "Instalar la GitHub App",
+    adjust: "¿No ves tu repositorio? Ajusta los permisos de la GitHub App",
+    current: "Repositorio actual",
+    change: "Importar otro repositorio",
+    unlink: "Desvincular",
+    errors: {
+      error: "No se pudo importar. Comprueba que tienes acceso al repositorio y vuelve a intentarlo.",
+      link_github: "Tu sesión de GitHub caducó: vuelve a conectar GitHub.",
+      forbidden: "Solo el dueño o un admin pueden importar repositorios.",
+    },
+    back: "Volver al equipo",
   },
 };
 export type Dictionary = typeof es;

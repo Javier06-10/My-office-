@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { task as taskTable, taskChange, team as teamTable } from "@/db/schema";
 import { serverEnv } from "@/env";
 import { branchNameFor } from "@/lib/github/core";
-import { githubFetch, orgGitHubToken } from "@/lib/github";
+import { githubFetch, teamGitHubToken } from "@/lib/github";
 import { applyChanges, diffFiles, type Change, type FileMap } from "./files";
 import { loadBaseFiles, openPullRequest, resolveBaseSha } from "./repo";
 import {
@@ -46,8 +46,9 @@ export type PreparedWorkspace = {
 export async function prepareWorkspace(t: TaskRow, team: TeamRow): Promise<PreparedWorkspace> {
   let base: FileMap = new Map();
   if (team.repoFullName) {
-    const token = await orgGitHubToken(t.organizationId);
-    if (!token) throw new Error("El equipo tiene repositorio pero la organización no tiene GitHub conectado");
+    // Para leer basta un token de solo lectura limitado a ese repo.
+    const token = await teamGitHubToken(t.organizationId, team.githubInstallationId, { repo: team.repoFullName, readOnly: true });
+    if (!token) throw new Error("El equipo tiene repositorio pero su instalación de GitHub no está vinculada");
     let sha = t.baseSha;
     if (!sha) {
       sha = await resolveBaseSha(githubFetch, token, team.repoFullName, team.baseBranch ?? "main");
@@ -93,7 +94,7 @@ export async function openTaskPullRequest(organizationId: string, taskId: string
   if (!team?.repoFullName) return { ok: false, error: "not_ready" };
   const changes = await taskChanges(t.id);
   if (changes.length === 0) return { ok: false, error: "no_changes" };
-  const token = await orgGitHubToken(organizationId);
+  const token = await teamGitHubToken(organizationId, team.githubInstallationId, { repo: team.repoFullName });
   if (!token) return { ok: false, error: "no_github" };
 
   try {

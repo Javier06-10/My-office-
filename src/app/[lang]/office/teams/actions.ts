@@ -20,7 +20,7 @@ import {
   teamMembers,
 } from "@/lib/office/teams";
 import { isRepoFullName } from "@/lib/github/core";
-import { listInstallationRepos, orgGitHubToken } from "@/lib/github";
+import { listUserInstallationRepos, listUserInstallations, saveInstallation, userGitHubToken } from "@/lib/github";
 import { createProgrammingDepartment } from "@/lib/office/templates";
 import { availableProviders } from "@/lib/providers";
 import { isProvider, isValidModelId } from "@/lib/providers/catalog";
@@ -171,40 +171,70 @@ export async function moveDepartmentAction(fd: FormData) {
 
 export async function saveTeamCodeAction(_p: FormState, fd: FormData): Promise<FormState> {
   const parsed = z
-    .object({
-      lang,
-      teamId: uuid,
-      repo: z.string().max(200),
-      baseBranch: z.string().trim().max(200),
-    })
-    .safeParse({ lang: fd.get("lang"), teamId: fd.get("teamId"), repo: fd.get("repo") ?? "", baseBranch: fd.get("baseBranch") ?? "" });
+    .object({ lang, teamId: uuid, baseBranch: z.string().trim().max(200) })
+    .safeParse({ lang: fd.get("lang"), teamId: fd.get("teamId"), baseBranch: fd.get("baseBranch") ?? "" });
   if (!parsed.success) return { status: "error" };
   const ctx = await managerCtx();
   if (!ctx) return { status: "forbidden" };
   const team = await getTeam(ctx.organizationId, parsed.data.teamId);
   if (!team) return { status: "error" };
-
-  let repoFullName: string | null = null;
-  let baseBranch: string | null = null;
-  if (parsed.data.repo) {
-    // Solo repos a los que la instalación de ESTA organización tiene acceso.
-    const token = await orgGitHubToken(ctx.organizationId).catch(() => null);
-    if (!token || !isRepoFullName(parsed.data.repo)) return { status: "error" };
-    const repos = await listInstallationRepos(token).catch(() => []);
-    const found = repos.find((r) => r.fullName === parsed.data.repo);
-    if (!found) return { status: "error" };
-    repoFullName = found.fullName;
-    baseBranch = parsed.data.baseBranch || found.defaultBranch;
-    if (!/^[A-Za-z0-9._/-]{1,200}$/.test(baseBranch) || baseBranch.includes("..")) return { status: "error" };
+  const baseBranch = parsed.data.baseBranch || team.baseBranch;
+  if (team.repoFullName && (!baseBranch || !/^[A-Za-z0-9._/-]{1,200}$/.test(baseBranch) || baseBranch.includes(".."))) {
+    return { status: "error" };
   }
   await setTeamCodeSettings(ctx.organizationId, team.id, {
-    workspace: fd.get("workspace") === "on" || repoFullName !== null,
-    repoFullName,
-    baseBranch,
+    workspace: fd.get("workspace") === "on" || Boolean(team.repoFullName),
+    baseBranch: team.repoFullName ? baseBranch : null,
     autoPr: fd.get("autoPr") === "on",
   });
   revalidatePath(`/${parsed.data.lang}/office/teams/${team.id}`);
   return { status: "saved" };
+}
+
+export type ImportState = { status: "idle" | "error" | "link_github" | "forbidden" };
+
+/**
+ * Importa un repo a un equipo (como "Import Git Repository" de Vercel). Se vuelve a comprobar en el servidor,
+ * con el token del USUARIO, que tiene acceso a esa instalación y a ese repo: nunca se confía en lo que manda
+ * el navegador. Solo entonces se vincula la instalación a la organización.
+ */
+export async function importRepoAction(_p: ImportState, fd: FormData): Promise<ImportState> {
+  const parsed = z
+    .object({ lang, teamId: uuid, installationId: z.string().regex(/^\d+$/), repo: z.string().refine(isRepoFullName) })
+    .safeParse({ lang: fd.get("lang"), teamId: fd.get("teamId"), installationId: fd.get("installationId"), repo: fd.get("repo") });
+  if (!parsed.success) return { status: "error" };
+  const ctx = await managerCtx();
+  if (!ctx) return { status: "forbidden" };
+  const team = await getTeam(ctx.organizationId, parsed.data.teamId);
+  if (!team) return { status: "error" };
+  const userToken = await userGitHubToken(ctx.userId);
+  if (!userToken) return { status: "link_github" };
+  try {
+    const inst = (await listUserInstallations(userToken)).find((i) => i.id === parsed.data.installationId);
+    if (!inst) return { status: "error" };
+    const repo = (await listUserInstallationRepos(userToken, inst.id)).find((r) => r.fullName === parsed.data.repo);
+    if (!repo) return { status: "error" };
+    await saveInstallation(ctx.organizationId, ctx.userId, inst.id, inst.accountLogin);
+    await setTeamCodeSettings(ctx.organizationId, team.id, {
+      workspace: true,
+      repoFullName: repo.fullName,
+      baseBranch: repo.defaultBranch,
+      githubInstallationId: inst.id,
+    });
+  } catch (err) {
+    console.error("[github] no se pudo importar el repositorio", err);
+    return { status: "error" };
+  }
+  redirect(`/${parsed.data.lang}/office/teams/${team.id}`);
+}
+
+export async function unlinkTeamRepoAction(fd: FormData) {
+  const parsed = z.object({ lang, teamId: uuid }).safeParse({ lang: fd.get("lang"), teamId: fd.get("teamId") });
+  if (!parsed.success) return;
+  const ctx = await managerCtx();
+  if (!ctx) return;
+  await setTeamCodeSettings(ctx.organizationId, parsed.data.teamId, { repoFullName: null, baseBranch: null, githubInstallationId: null });
+  revalidatePath(`/${parsed.data.lang}/office/teams/${parsed.data.teamId}`);
 }
 
 export async function createProgrammingTemplateAction(_p: FormState, fd: FormData): Promise<FormState> {

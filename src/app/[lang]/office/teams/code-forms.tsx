@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { DEFAULT_MODEL, PROVIDER_LABELS, SUGGESTED_MODELS, type ProviderId } from "@/lib/providers/catalog";
-import { createProgrammingTemplateAction, saveTeamCodeAction, type FormState } from "./actions";
+import { createProgrammingTemplateAction, saveTeamCodeAction, unlinkTeamRepoAction, type FormState } from "./actions";
 import { field, primaryButton } from "./forms";
 
 const initial: FormState = { status: "idle" };
@@ -82,63 +83,77 @@ export function TeamCodeForm({
   lang,
   teamId,
   current,
-  repos,
   sandbox,
   t,
+  ti,
 }: {
   lang: Locale;
   teamId: string;
   current: { workspace: boolean; repoFullName: string | null; baseBranch: string | null; autoPr: boolean };
-  repos: { fullName: string; defaultBranch: string }[] | null;
   sandbox: "just-bash" | "vercel";
   t: Dictionary["repo"];
+  ti: Dictionary["importRepo"];
 }) {
   const [state, action, pending] = useActionState(saveTeamCodeAction, initial);
   return (
-    <form action={action} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
+    <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
       <h2 className="font-medium">{t.title}</h2>
-      <input type="hidden" name="lang" value={lang} />
-      <input type="hidden" name="teamId" value={teamId} />
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="workspace" defaultChecked={current.workspace} /> {t.workspace}
-      </label>
-      <p className="text-xs text-muted">
-        {t.sandbox}: {sandbox === "vercel" ? t.sandboxVercel : t.sandboxJustBash}
-      </p>
-      {repos === null ? (
-        <p className="text-sm text-muted">{t.connectFirst}</p>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
-          <label className="flex flex-col gap-1 text-sm">
-            {t.repository}
-            <select name="repo" defaultValue={current.repoFullName ?? ""} className={`${field} font-mono`}>
-              <option value="">{t.none}</option>
-              {repos.map((r) => (
-                <option key={r.fullName} value={r.fullName}>
-                  {r.fullName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t.baseBranch}
-            <input name="baseBranch" defaultValue={current.baseBranch ?? ""} placeholder="main" className={`${field} font-mono`} />
-          </label>
+      {current.repoFullName ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-background p-3">
+          <div className="text-sm">
+            <span className="text-xs text-muted">{ti.current}</span>
+            <p className="font-mono font-medium">{current.repoFullName}</p>
+          </div>
+          <div className="flex items-center gap-3 text-sm">
+            <Link href={`/${lang}/office/teams/${teamId}/import`} className="underline">
+              {ti.change}
+            </Link>
+            <form action={unlinkTeamRepoAction}>
+              <input type="hidden" name="lang" value={lang} />
+              <input type="hidden" name="teamId" value={teamId} />
+              <button type="submit" className="text-danger hover:underline">
+                {ti.unlink}
+              </button>
+            </form>
+          </div>
         </div>
+      ) : (
+        <Link
+          href={`/${lang}/office/teams/${teamId}/import`}
+          className="flex items-center justify-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background"
+        >
+          {ti.title}
+        </Link>
       )}
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="autoPr" defaultChecked={current.autoPr} /> {t.autoPr}
-      </label>
-      {state.status !== "idle" && (
-        <p role={state.status === "saved" ? "status" : "alert"} className={`text-sm ${state.status === "saved" ? "text-muted" : "text-danger"}`}>
-          {state.status === "saved" ? t.saved : t.error}
+      <form action={action} className="flex flex-col gap-3">
+        <input type="hidden" name="lang" value={lang} />
+        <input type="hidden" name="teamId" value={teamId} />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="workspace" defaultChecked={current.workspace} /> {t.workspace}
+        </label>
+        <p className="text-xs text-muted">
+          {t.sandbox}: {sandbox === "vercel" ? t.sandboxVercel : t.sandboxJustBash}
         </p>
-      )}
-      <div>
-        <button type="submit" disabled={pending} className={primaryButton}>
-          {t.save}
-        </button>
-      </div>
-    </form>
+        {current.repoFullName && (
+          <label className="flex flex-col gap-1 text-sm sm:max-w-56">
+            {t.baseBranch}
+            <input name="baseBranch" defaultValue={current.baseBranch ?? ""} className={`${field} font-mono`} />
+          </label>
+        )}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="autoPr" defaultChecked={current.autoPr} /> {t.autoPr}
+        </label>
+        {state.status !== "idle" && (
+          <p role={state.status === "saved" ? "status" : "alert"} className={`text-sm ${state.status === "saved" ? "text-muted" : "text-danger"}`}>
+            {state.status === "saved" ? t.saved : t.error}
+          </p>
+        )}
+        <div>
+          <button type="submit" disabled={pending} className={primaryButton}>
+            {t.save}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }

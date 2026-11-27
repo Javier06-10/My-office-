@@ -150,7 +150,13 @@ export async function moveDepartment(organizationId: string, departmentId: strin
 export async function setTeamCodeSettings(
   organizationId: string,
   teamId: string,
-  s: { workspace: boolean; repoFullName: string | null; baseBranch: string | null; autoPr: boolean },
+  s: Partial<{
+    workspace: boolean;
+    repoFullName: string | null;
+    baseBranch: string | null;
+    autoPr: boolean;
+    githubInstallationId: string | null;
+  }>,
 ) {
   await db
     .update(team)

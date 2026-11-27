@@ -16,7 +16,6 @@ import { deleteTeamAction } from "../actions";
 import { TaskForm } from "../forms";
 import { MembersForm } from "./members-form";
 import { TeamCodeForm } from "../code-forms";
-import { listInstallationRepos, orgGitHubToken } from "@/lib/github";
 import { sandboxKind } from "@/lib/workspace";
 import { StatusBadge } from "@/components/status-badge";
 
@@ -46,11 +45,7 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
   ]);
   const manager = canManage(ctx);
   const t = dict.teams;
-  let repos: { fullName: string; defaultBranch: string }[] | null = null;
-  if (manager) {
-    const token = await orgGitHubToken(ctx.organizationId).catch(() => null);
-    if (token) repos = await listInstallationRepos(token).catch(() => []);
-  }
+
   const memberIds = members.map((m) => m.agentId);
   // Miembros primero (en su orden) y luego el resto de agentes.
   const rows = [
@@ -113,9 +108,9 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
               lang={lang}
               teamId={team.id}
               current={{ workspace: team.workspace, repoFullName: team.repoFullName, baseBranch: team.baseBranch, autoPr: team.autoPr }}
-              repos={repos}
               sandbox={sandboxKind()}
               t={dict.repo}
+              ti={dict.importRepo}
             />
           </div>
         ) : (

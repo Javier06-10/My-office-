@@ -9,11 +9,13 @@ GitHub → Settings → Developer settings → **GitHub Apps → New GitHub App*
 | Campo | Valor |
 |---|---|
 | Homepage URL | La URL pública de tu MyOficina |
-| Callback URL | `https://<tu-dominio>/api/github/setup` |
+| Callback URLs | `https://<tu-dominio>/api/github/setup` **y** `https://<tu-dominio>/api/auth/callback/github` (la segunda es para «Continuar con GitHub») |
 | Setup URL | `https://<tu-dominio>/api/github/setup` |
 | ✅ Request user authorization (OAuth) during installation | **Activado** (obligatorio: así se verifica que quien instala es dueño de la instalación) |
 | Webhook | Desactivado (no se usa) |
-| Permisos de repositorio | **Contents: Read and write**, **Pull requests: Read and write**, **Metadata: Read-only** |
+| Permisos de repositorio | **Contents: Read and write**, **Pull requests: Read and write**, **Issues: Read-only**, **Metadata: Read-only** |
+| Permisos de cuenta | **Email addresses: Read-only** (para crear la cuenta con «Continuar con GitHub») |
+| ✅ Expire user authorization tokens | Activado (los tokens de usuario se renuevan solos) |
 | Where can this GitHub App be installed? | Any account (o solo la tuya, para pruebas) |
 
 ## 2. Variables de entorno
@@ -41,3 +43,17 @@ La clave privada se genera en "Private keys". Puede ir en una línea con `\n` es
 - `MYOFICINA_SANDBOX=just-bash` (por defecto): bash simulado en memoria. Lee/busca/edita; **no** ejecuta tests.
 - `MYOFICINA_SANDBOX=vercel`: Vercel Sandbox (microVM). Ejecuta tests. Necesita las credenciales de Vercel
   que use `@vercel/sandbox` (en Vercel, OIDC automático; fuera, `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`).
+
+## Iniciar sesión e importar repos (como Vercel/Render)
+- «Continuar con GitHub» en el login/registro usa el OAuth de esta misma App. Quien entra con correo puede
+  vincular GitHub después (al importar un repo o en **GitHub**). Los tokens de usuario se guardan cifrados.
+- En cada equipo: **Importar repositorio de Git** → elige cuenta, busca y pulsa **Importar**. MyOficina vuelve a
+  comprobar en el servidor, con el token del usuario, que tiene acceso a esa instalación y a ese repo.
+- Una organización puede vincular varias cuentas de GitHub (personal, empresa…).
+
+## Agentes con el MCP de GitHub
+En las tareas de un equipo con repo, los agentes reciben las herramientas del servidor MCP oficial de GitHub
+(`https://api.githubcopilot.com/mcp/`) en **solo lectura** (`X-MCP-Readonly`) con los toolsets
+`repos,pull_requests,issues` y un token de instalación limitado a ese repo con permisos de lectura.
+La documentación de GitHub no confirma que ese servidor acepte tokens de instalación; si los rechaza, se usa el
+token de GitHub del usuario que encargó la tarea. Desactivar: `MYOFICINA_GITHUB_MCP=off`.

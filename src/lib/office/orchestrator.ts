@@ -21,6 +21,7 @@ import {
   type Member,
 } from "./plan";
 import { teamMembers } from "./teams";
+import { connectGitHubMcp, githubMcpInstructions, type GitHubMcp } from "@/lib/github/mcp";
 import { captureWorkspace, openTaskPullRequest, prepareWorkspace, type PreparedWorkspace } from "@/lib/workspace";
 
 /**
@@ -259,19 +260,33 @@ export async function handleStep(stepId: string) {
   running.set(t.id, controller);
   const [team] = await db.select().from(teamTable).where(eq(teamTable.id, t.teamId)).limit(1);
   let ws: PreparedWorkspace | null = null;
+  let gh: GitHubMcp | null = null;
   const kit = await buildAgentToolkit(t.organizationId, agent, "Trabajas dentro de un equipo, en un paso de un plan.");
   let lastPreviewAt = 0;
   let textSoFar = "";
   try {
     // Equipo de código: espacio de trabajo en sandbox + herramienta bash (sin permiso: no sale del sandbox).
     if (team?.workspace) ws = await prepareWorkspace(t, team);
-    const tools = ws ? { ...kit.tools, bash: ws.bash } : kit.tools;
-    const requiresApproval = (name: string) => (ws && name === "bash" ? false : kit.requiresApproval(name));
+    // Repo en GitHub: herramientas del MCP oficial de GitHub en solo lectura (ver src/lib/github/mcp.ts).
+    if (team?.repoFullName) {
+      gh = await connectGitHubMcp({
+        organizationId: t.organizationId,
+        installationId: team.githubInstallationId,
+        repo: team.repoFullName,
+        fallbackUserId: t.createdBy,
+      });
+    }
+    const tools = { ...kit.tools, ...(gh?.tools ?? {}), ...(ws ? { bash: ws.bash } : {}) };
+    const requiresApproval = (name: string) => {
+      if (ws && name === "bash") return false;
+      if (gh && name.startsWith("github__")) return gh.requiresApproval(name);
+      return kit.requiresApproval(name);
+    };
     const messages = await runAgentTurn({
       model: await getLanguageModel(t.organizationId, agent),
-      instructions: ws ? `${kit.instructions}
-
-${ws.instructions}` : kit.instructions,
+      instructions: [kit.instructions, ws?.instructions, gh && team?.repoFullName ? githubMcpInstructions(team.repoFullName) : ""]
+        .filter(Boolean)
+        .join("\n\n"),
       history,
       tools,
       requiresApproval,
@@ -335,6 +350,7 @@ ${ws.instructions}` : kit.instructions,
     running.delete(t.id);
     await kit.close();
     await ws?.sandbox.close().catch(() => {});
+    await gh?.close().catch(() => {});
   }
 }
 

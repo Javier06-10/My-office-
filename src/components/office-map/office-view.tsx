@@ -27,6 +27,11 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [handoff, setHandoff] = useState<{ key: number; from: string; to: string } | null>(null);
+  const [celebrate, setCelebrate] = useState<{ key: number; agentIds: string[] } | null>(null);
+  const liveRef = useRef(live);
+  useEffect(() => {
+    liveRef.current = live;
+  }, [live]);
   const [announcement, setAnnouncement] = useState("");
   const names = useMemo(() => new Map(snapshot.agents.map((a) => [a.id, a.name])), [snapshot.agents]);
   const lastAnnounced = useRef(0);
@@ -42,6 +47,13 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
     es.onmessage = (msg) => {
       const e = JSON.parse(msg.data) as OfficeEvent;
       setLive((prev) => applyEvent(prev, e));
+      if (e.type === "task.status" && (e.payload as { status: string }).status === "completed") {
+        // Celebra en la sala de quienes trabajaron en esa tarea.
+        const ids = Object.entries(liveRef.current)
+          .filter(([, v]) => v.taskId === e.taskId)
+          .map(([id]) => id);
+        if (ids.length) setCelebrate({ key: e.id, agentIds: ids });
+      }
       if (e.type === "handoff" && e.agentId) {
         setHandoff({ key: e.id, from: e.agentId, to: (e.payload as { toAgentId: string }).toAgentId });
       }
@@ -123,7 +135,9 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
               selected={selected}
               onSelect={setSelected}
               handoff={handoff}
+              celebrate={celebrate}
               label={t.mapLabel}
+              yourTurn={t.yourTurn}
             />
           </div>
         ) : (

@@ -14,7 +14,10 @@ type Props = {
   onSelect: (agentId: string) => void;
   /** Último traspaso a animar (cambia de `key` en cada evento). */
   handoff: { key: number; from: string; to: string } | null;
+  /** Última tarea completada a celebrar (cambia de `key` en cada evento). */
+  celebrate: { key: number; agentIds: string[] } | null;
   label: string;
+  yourTurn: string;
 };
 
 function readTheme(el: HTMLElement): Theme {
@@ -34,13 +37,15 @@ function readTheme(el: HTMLElement): Theme {
  * Lienzo PixiJS de la oficina. PixiJS se carga solo en el navegador. La escena se reconstruye si cambia la
  * distribución o los agentes; los estados, la selección y los traspasos se aplican sin reconstruir.
  */
-export function OfficeMap({ layout, agents, states, selected, onSelect, handoff, label }: Props) {
+export function OfficeMap({ layout, agents, states, selected, onSelect, handoff, celebrate, label, yourTurn }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const onSelectRef = useRef(onSelect);
   const statesRef = useRef(states);
   const selectedRef = useRef(selected);
+  const yourTurnRef = useRef(yourTurn);
   useEffect(() => {
+    yourTurnRef.current = yourTurn;
     onSelectRef.current = onSelect;
     statesRef.current = states;
     selectedRef.current = selected;
@@ -76,7 +81,9 @@ export function OfficeMap({ layout, agents, states, selected, onSelect, handoff,
       app.canvas.setAttribute("aria-hidden", "true");
       host.appendChild(app.canvas);
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const scene = new OfficeScene(app, layout, agents, readTheme(host), (id) => onSelectRef.current(id), reduced);
+      const scene = new OfficeScene(app, layout, agents, readTheme(host), (id) => onSelectRef.current(id), reduced, {
+        yourTurn: yourTurnRef.current,
+      });
       scene.setStates(statesRef.current);
       scene.select(selectedRef.current);
       sceneRef.current = scene;
@@ -102,6 +109,10 @@ export function OfficeMap({ layout, agents, states, selected, onSelect, handoff,
   useEffect(() => {
     if (handoff) sceneRef.current?.handoff(handoff.from, handoff.to);
   }, [handoff]);
+
+  useEffect(() => {
+    if (celebrate) sceneRef.current?.celebrate(celebrate.agentIds);
+  }, [celebrate]);
 
   return <div ref={hostRef} role="img" aria-label={label} className="h-full w-full" />;
 }

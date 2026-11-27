@@ -13,6 +13,17 @@ export const auth = betterAuth({
   baseURL: serverEnv().BETTER_AUTH_URL,
   database: drizzleAdapter(db, { provider: "pg", schema }),
   emailAndPassword: { enabled: true, minPasswordLength: 10 },
+  // "Continuar con GitHub": usa el OAuth de la propia GitHub App (mismo client id/secret).
+  socialProviders: githubSocial(),
+  account: {
+    // Los tokens de GitHub del usuario se guardan cifrados (sirven para listar sus repos).
+    encryptOAuthTokens: true,
+    accountLinking: {
+      enabled: true,
+      // Vincular GitHub desde una sesión ya iniciada aunque el correo de GitHub sea otro.
+      allowDifferentEmails: true,
+    },
+  },
   plugins: [
     organization({ allowUserToCreateOrganization: true }),
     // Debe ir el último: deja que las Server Actions fijen las cookies de sesión.
@@ -40,3 +51,9 @@ export const auth = betterAuth({
 });
 
 export type Session = typeof auth.$Infer.Session;
+
+function githubSocial() {
+  const e = serverEnv();
+  if (!e.GITHUB_APP_CLIENT_ID || !e.GITHUB_APP_CLIENT_SECRET) return {};
+  return { github: { clientId: e.GITHUB_APP_CLIENT_ID, clientSecret: e.GITHUB_APP_CLIENT_SECRET } };
+}

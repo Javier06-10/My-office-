@@ -32,6 +32,8 @@ const en: Dictionary = {
     toLogin: "Already have an account? Sign in",
     errorGeneric: "Something went wrong. Check your details and try again.",
     errorCredentials: "Wrong email or password.",
+    continueWithGitHub: "Continue with GitHub",
+    or: "or",
   },
   onboarding: {
     title: "Name your organization",
@@ -295,6 +297,7 @@ const en: Dictionary = {
     noAgents: "There are no agents in the office yet.",
     live: "Live",
     announce: "{name}: {state}",
+    yourTurn: "Your turn, {name}!",
   },
   appearance: {
     title: "Look in the office",
@@ -364,6 +367,30 @@ const en: Dictionary = {
       failed: "GitHub rejected the operation. Check the App permissions and the base branch.",
     },
     noRepo: "This team has no repository: changes are shown here but a PR can't be opened.",
+  },
+  importRepo: {
+    title: "Import Git repository",
+    subtitle: "Choose the repository the team will work on. The team will be able to read all its code and propose pull requests.",
+    loginTitle: "Connect your GitHub account",
+    loginBody: "Sign in with GitHub to see your repositories, just like on Vercel or Render.",
+    account: "GitHub account",
+    search: "Search…",
+    import: "Import",
+    private: "Private",
+    updated: "updated",
+    noRepos: "No matching repositories.",
+    noInstallations: "The GitHub App isn't installed on any of your accounts yet.",
+    install: "Install the GitHub App",
+    adjust: "Can't see your repository? Adjust the GitHub App permissions",
+    current: "Current repository",
+    change: "Import another repository",
+    unlink: "Unlink",
+    errors: {
+      error: "Couldn't import it. Check you have access to the repository and try again.",
+      link_github: "Your GitHub session expired: connect GitHub again.",
+      forbidden: "Only the owner or an admin can import repositories.",
+    },
+    back: "Back to the team",
   },
 };
 export default en;

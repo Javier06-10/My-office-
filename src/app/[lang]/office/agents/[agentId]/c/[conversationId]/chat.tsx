@@ -5,7 +5,7 @@ import { DefaultChatTransport, lastAssistantMessageIsCompleteWithApprovalRespons
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { Dictionary } from "@/i18n/dictionaries/es";
-import { asToolPart, ToolCall, type ToolPartView } from "./tool-call";
+import { asToolPart, ToolCall, type ToolPartView } from "@/components/tool-call";
 
 type Props = {
   conversationId: string;

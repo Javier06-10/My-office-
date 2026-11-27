@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import {
   convertToModelMessages,
   createIdGenerator,
@@ -7,11 +6,10 @@ import {
   isStepCount,
   streamText,
   toUIMessageStream,
-  type ToolSet,
   type UIMessage,
 } from "ai";
 import { z } from "zod";
-import { serverEnv } from "@/env";
+import { approvalSecret, buildAgentToolkit } from "@/lib/agent-tools";
 import {
   appendMessages,
   getAgent,
@@ -21,17 +19,13 @@ import {
   replaceMessage,
 } from "@/lib/agents";
 import { applyApprovals, denyPending, pendingApprovalIds } from "@/lib/chat/approvals";
-import { connectAgentMcp } from "@/lib/mcp";
 import { getOrgContext } from "@/lib/org-context";
 import { getLanguageModel, MissingCredentialError } from "@/lib/providers";
-import { agentSkills, loadSkillTool } from "@/lib/skills";
-import { skillsIndexPrompt } from "@/lib/skills/parse";
 
 /** Cuántos mensajes previos se envían al modelo como contexto. */
 const HISTORY_LIMIT = 50;
 /** Máximo de pasos (llamadas a herramientas + respuestas) por turno. */
 const MAX_STEPS = 8;
-const LOAD_SKILL = "load_skill";
 
 const body = z.union([
   z.object({
@@ -53,11 +47,6 @@ const body = z.union([
 /** Errores con un código estable que el cliente traduce (ES/EN). */
 function fail(status: number, code: string) {
   return Response.json({ error: code }, { status });
-}
-
-/** Secreto para firmar las peticiones de aprobación (derivado, no reutiliza la clave tal cual). */
-function approvalSecret() {
-  return createHmac("sha256", serverEnv().ENCRYPTION_KEY).update("myoficina:tool-approval:v1").digest();
 }
 
 export async function POST(req: Request) {
@@ -109,29 +98,8 @@ export async function POST(req: Request) {
   history = history.slice(-HISTORY_LIMIT);
 
   // --- Herramientas: skills (load_skill) + servidores MCP del agente ---
-  const [skills, mcp] = await Promise.all([
-    agentSkills(ctx.organizationId, agent.id),
-    connectAgentMcp(ctx.organizationId, agent.id),
-  ]);
-  const tools: ToolSet = { ...mcp.tools };
-  if (skills.length) tools[LOAD_SKILL] = loadSkillTool(skills);
-
-  const instructions = [
-    agent.systemPrompt,
-    skillsIndexPrompt(skills),
-    mcp.failed.length
-      ? `Aviso: no se pudo conectar con estos servidores de herramientas: ${mcp.failed.join(", ")}.`
-      : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-
-  let closed = false;
-  const closeMcp = async () => {
-    if (closed) return;
-    closed = true;
-    await mcp.close();
-  };
+  const kit = await buildAgentToolkit(ctx.organizationId, agent);
+  const { tools, instructions } = kit;
 
   try {
     const hasTools = Object.keys(tools).length > 0;
@@ -145,19 +113,16 @@ export async function POST(req: Request) {
         ? {
             tools,
             stopWhen: isStepCount(MAX_STEPS),
-            // Aprobación humana: load_skill es de solo lectura; el resto según la política del servidor MCP.
             toolApproval: ({ toolCall }) =>
-              toolCall.toolName === LOAD_SKILL || !mcp.requiresApproval(toolCall.toolName)
-                ? "not-applicable"
-                : { type: "user-approval" as const },
+              kit.requiresApproval(toolCall.toolName) ? { type: "user-approval" as const } : "not-applicable",
             experimental_toolApprovalSecret: approvalSecret(),
           }
         : {}),
-      onEnd: closeMcp,
-      onAbort: closeMcp,
+      onEnd: kit.close,
+      onAbort: kit.close,
       onError: async ({ error }) => {
         console.error("[chat] error en streamText", { agentId: agent.id, error });
-        await closeMcp();
+        await kit.close();
       },
     });
 
@@ -181,7 +146,7 @@ export async function POST(req: Request) {
       }),
     });
   } catch (err) {
-    await closeMcp();
+    await kit.close();
     throw err;
   }
 }

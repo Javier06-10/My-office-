@@ -80,7 +80,8 @@ export function createDemoModel(agentName: string) {
       const hint = toolNames.length
         ? ` Herramientas disponibles: ${toolNames.join(", ")} (escribe /herramienta {json} para usarlas).`
         : " Configura una clave de Anthropic u OpenAI para respuestas reales.";
-      return stream(textChunks(`${tag} ${said ? `Has dicho: «${said}».` : "Hola."}${hint}`));
+      const echo = said.length > 200 ? `${said.slice(0, 200)}…` : said;
+      return stream(textChunks(`${tag} ${echo ? `Has dicho: «${echo}».` : "Hola."}${hint}`));
     },
   });
 }

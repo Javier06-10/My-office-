@@ -1,5 +1,6 @@
 /** Tablas propias de MyOficina (dominio). Las de autenticación viven en `auth-schema.ts`. */
 import {
+  bigserial,
   index,
   integer,
   primaryKey,
@@ -196,4 +197,147 @@ export const agentMcpServer = pgTable(
     primaryKey({ columns: [t.agentId, t.mcpServerId] }),
     index("agent_mcp_server_mcp_server_id_idx").on(t.mcpServerId),
   ],
+);
+
+/** Departamento (sala de la oficina): Programación, Vídeo… */
+export const department = pgTable(
+  "department",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    officeId: text("office_id")
+      .notNull()
+      .references(() => office.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index("department_organization_id_idx").on(t.organizationId), index("department_office_id_idx").on(t.officeId)],
+);
+
+/** Equipo de agentes dentro de un departamento. El líder planifica y resume. */
+export const team = pgTable(
+  "team",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    departmentId: text("department_id")
+      .notNull()
+      .references(() => department.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    leadAgentId: text("lead_agent_id").references(() => agent.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("team_organization_id_idx").on(t.organizationId),
+    index("team_department_id_idx").on(t.departmentId),
+    index("team_lead_agent_id_idx").on(t.leadAgentId),
+  ],
+);
+
+export const teamMember = pgTable(
+  "team_member",
+  {
+    teamId: text("team_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    /** Rol dentro del equipo ("Desarrollador", "Revisor"…): lo usa el líder para repartir pasos. */
+    role: text("role").notNull().default(""),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.agentId] }), index("team_member_agent_id_idx").on(t.agentId)],
+);
+
+/** Tarea encargada a un equipo. Estados: ver `TASK_STATUSES` en src/lib/office/events.ts. */
+export const task = pgTable(
+  "task",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    brief: text("brief").notNull(),
+    status: text("status").notNull().default("planning"),
+    result: text("result"),
+    error: text("error"),
+    ...timestamps,
+  },
+  (t) => [
+    index("task_organization_id_idx").on(t.organizationId),
+    index("task_team_id_idx").on(t.teamId, t.createdAt),
+    index("task_created_by_idx").on(t.createdBy),
+  ],
+);
+
+/** Paso del plan: lo ejecuta un agente. `messages` = UIMessages del paso (para reanudar aprobaciones). */
+export const taskStep = pgTable(
+  "task_step",
+  {
+    id: text("id").primaryKey(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => task.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    agentId: text("agent_id").references(() => agent.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    instructions: text("instructions").notNull(),
+    status: text("status").notNull().default("pending"),
+    output: text("output"),
+    messages: jsonb("messages"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("task_step_task_position_uq").on(t.taskId, t.position), index("task_step_agent_id_idx").on(t.agentId)],
+);
+
+/** Bus de eventos (contrato en docs/eventos.md). */
+export const officeEvent = pgTable(
+  "office_event",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => task.id, { onDelete: "cascade" }),
+    agentId: text("agent_id"),
+    type: text("type").notNull(),
+    payload: jsonb("payload").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("office_event_task_id_idx").on(t.taskId, t.id), index("office_event_organization_id_idx").on(t.organizationId, t.id)],
+);
+
+/**
+ * Cola de trabajos en la propia BD (sirve igual con PostgreSQL y PGlite). El worker reclama con
+ * `FOR UPDATE SKIP LOCKED`; un trabajo bloqueado más de `LOCK_TIMEOUT` se considera abandonado.
+ */
+export const job = pgTable(
+  "job",
+  {
+    id: text("id").primaryKey(),
+    type: text("type").notNull(),
+    payload: jsonb("payload").notNull(),
+    status: text("status").notNull().default("queued"),
+    runAfter: timestamp("run_after", { withTimezone: true }).notNull().defaultNow(),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("job_status_run_after_idx").on(t.status, t.runAfter)],
 );

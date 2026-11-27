@@ -1,0 +1,120 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { ConfirmSubmit } from "@/components/confirm-submit";
+import { OfficeHeader } from "@/components/office-header";
+import type { Locale } from "@/i18n/config";
+import { getDictionary, getLocale } from "@/i18n/dictionaries";
+import type { Dictionary } from "@/i18n/dictionaries/es";
+import { listAgents } from "@/lib/agents";
+import type { TaskStatus } from "@/lib/office/events";
+import { getTeam, listTasks, teamMembers } from "@/lib/office/teams";
+import { canManage } from "@/lib/org-context";
+import { PROVIDER_LABELS, type ProviderId } from "@/lib/providers/catalog";
+import { requireOrg } from "@/lib/session";
+import { deleteTeamAction } from "../actions";
+import { TaskForm } from "../forms";
+import { MembersForm } from "./members-form";
+import { StatusBadge } from "@/components/status-badge";
+
+export default async function TeamPage({ params }: PageProps<"/[lang]/office/teams/[teamId]">) {
+  const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
+  return (
+    <>
+      <OfficeHeader />
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-10">
+        <Suspense fallback={<p className="text-muted">{dict.common.loading}</p>}>
+          <Content lang={lang} dict={dict} params={params} />
+        </Suspense>
+      </main>
+    </>
+  );
+}
+
+async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary; params: Promise<{ teamId: string }> }) {
+  const { teamId } = await params;
+  const ctx = await requireOrg(lang);
+  const team = await getTeam(ctx.organizationId, teamId);
+  if (!team) notFound();
+  const [members, agents, tasks] = await Promise.all([
+    teamMembers(ctx.organizationId, team.id),
+    listAgents(ctx.organizationId),
+    listTasks(ctx.organizationId, team.id),
+  ]);
+  const manager = canManage(ctx);
+  const t = dict.teams;
+  const memberIds = members.map((m) => m.agentId);
+  // Miembros primero (en su orden) y luego el resto de agentes.
+  const rows = [
+    ...members.map((m) => ({ agentId: m.agentId, name: m.name, member: true, role: m.role, provider: m.provider, model: m.model })),
+    ...agents
+      .filter((a) => !memberIds.includes(a.id))
+      .map((a) => ({ agentId: a.id, name: a.name, member: false, role: "", provider: a.provider, model: a.model })),
+  ].map((r) => ({ ...r, detail: `${PROVIDER_LABELS[r.provider as ProviderId] ?? r.provider} · ${r.model}` }));
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <Link href={`/${lang}/office/teams`} className="text-sm text-muted hover:text-foreground">
+            ← {t.back}
+          </Link>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight">{team.name}</h1>
+          {team.description && <p className="text-sm text-muted">{team.description}</p>}
+        </div>
+        {manager && (
+          <form action={deleteTeamAction}>
+            <input type="hidden" name="lang" value={lang} />
+            <input type="hidden" name="teamId" value={team.id} />
+            <ConfirmSubmit message={t.deleteConfirm} className="text-sm text-danger hover:underline">
+              {t.delete}
+            </ConfirmSubmit>
+          </form>
+        )}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="flex flex-col gap-6">
+          {members.length > 0 ? (
+            <TaskForm lang={lang} teamId={team.id} t={t} />
+          ) : (
+            <p className="rounded-xl border border-border bg-surface p-5 text-sm text-muted">{t.needMembers}</p>
+          )}
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-medium uppercase tracking-wide text-muted">{t.tasks}</h2>
+            {tasks.length === 0 && <p className="text-sm text-muted">{t.noTasks}</p>}
+            <ul className="flex flex-col gap-2">
+              {tasks.map((tk) => (
+                <li key={tk.id}>
+                  <Link
+                    href={`/${lang}/office/teams/${team.id}/tasks/${tk.id}`}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 hover:border-accent"
+                  >
+                    <span className="truncate text-sm font-medium">{tk.title}</span>
+                    <StatusBadge status={tk.status} label={dict.task.status[tk.status as TaskStatus] ?? tk.status} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+        {manager ? (
+          <MembersForm lang={lang} teamId={team.id} rows={rows} leadAgentId={team.leadAgentId} t={t} />
+        ) : (
+          <section className="rounded-xl border border-border bg-surface p-5">
+            <h2 className="mb-2 font-medium">{t.members}</h2>
+            <ul className="text-sm">
+              {members.map((m) => (
+                <li key={m.agentId}>
+                  {m.name}
+                  {m.role && <span className="text-muted"> · {m.role}</span>}
+                  {m.agentId === team.leadAgentId && <span className="text-muted"> · {t.lead}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}

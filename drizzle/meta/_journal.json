@@ -22,6 +22,13 @@
       "when": 1795812934214,
       "tag": "0002_fase2_skills_mcp",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795815319100,
+      "tag": "0003_fase3_equipos_tareas",
+      "breakpoints": true
     }
   ]
 }

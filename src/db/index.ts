@@ -18,7 +18,8 @@ function createDb() {
   const url = serverEnv().DATABASE_URL;
   if (url.startsWith("pglite://")) {
     const dataDir = url.slice("pglite://".length);
-    mkdirSync(dataDir, { recursive: true });
+    // `pglite://memory://` = BD en memoria (tests).
+    if (!dataDir.startsWith("memory://")) mkdirSync(dataDir, { recursive: true });
     return drizzlePglite({ client: new PGlite(dataDir), schema, casing: "snake_case" });
   }
   return drizzlePg({ client: postgres(url, { prepare: false }), schema, casing: "snake_case" });

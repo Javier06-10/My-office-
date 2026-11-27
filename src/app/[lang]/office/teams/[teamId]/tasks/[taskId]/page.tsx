@@ -1,0 +1,146 @@
+import type { UIMessage } from "ai";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { ConfirmSubmit } from "@/components/confirm-submit";
+import { OfficeHeader } from "@/components/office-header";
+import { StatusBadge } from "@/components/status-badge";
+import type { Locale } from "@/i18n/config";
+import { getDictionary, getLocale } from "@/i18n/dictionaries";
+import type { Dictionary } from "@/i18n/dictionaries/es";
+import { listAgents } from "@/lib/agents";
+import { isTerminal, type StepStatus, type TaskStatus } from "@/lib/office/events";
+import { getTask, taskSteps } from "@/lib/office/teams";
+import { requireOrg } from "@/lib/session";
+import { approvePlanAction, cancelTaskAction } from "../../../actions";
+import { LiveActivity, StepApprovals } from "./live";
+
+export default async function TaskPage({ params }: PageProps<"/[lang]/office/teams/[teamId]/tasks/[taskId]">) {
+  const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
+  return (
+    <>
+      <OfficeHeader />
+      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-6 py-10">
+        <Suspense fallback={<p className="text-muted">{dict.common.loading}</p>}>
+          <Content lang={lang} dict={dict} params={params} />
+        </Suspense>
+      </main>
+    </>
+  );
+}
+
+async function Content({
+  lang,
+  dict,
+  params,
+}: {
+  lang: Locale;
+  dict: Dictionary;
+  params: Promise<{ teamId: string; taskId: string }>;
+}) {
+  const { teamId, taskId } = await params;
+  const ctx = await requireOrg(lang);
+  const task = await getTask(ctx.organizationId, taskId);
+  if (!task || task.teamId !== teamId) notFound();
+  const [steps, agents] = await Promise.all([taskSteps(task.id), listAgents(ctx.organizationId)]);
+  const agentNames = Object.fromEntries(agents.map((a) => [a.id, a.name]));
+  const t = dict.task;
+  const status = task.status as TaskStatus;
+  const hidden = (
+    <>
+      <input type="hidden" name="lang" value={lang} />
+      <input type="hidden" name="teamId" value={teamId} />
+      <input type="hidden" name="taskId" value={task.id} />
+    </>
+  );
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Link href={`/${lang}/office/teams/${teamId}`} className="text-sm text-muted hover:text-foreground">
+            ← {t.back}
+          </Link>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight">{task.title}</h1>
+        </div>
+        <div className="flex items-center gap-3">
+          <StatusBadge status={status} label={t.status[status] ?? status} />
+          {!isTerminal(status) && (
+            <form action={cancelTaskAction}>
+              {hidden}
+              <ConfirmSubmit message={t.cancelConfirm} className="text-sm text-danger hover:underline">
+                {t.cancel}
+              </ConfirmSubmit>
+            </form>
+          )}
+        </div>
+      </div>
+
+      <section className="rounded-xl border border-border bg-surface p-4">
+        <h2 className="mb-1 text-sm font-medium">{t.brief}</h2>
+        <p className="whitespace-pre-wrap text-sm">{task.brief}</p>
+      </section>
+
+      {status === "planning" && <p className="text-sm text-muted">{t.planningHint}</p>}
+      {status === "failed" && task.error && (
+        <p role="alert" className="text-sm text-danger">
+          {t.error}: {task.error}
+        </p>
+      )}
+
+      {steps.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-sm font-medium uppercase tracking-wide text-muted">{t.plan}</h2>
+          {status === "awaiting_plan_approval" && <p className="text-sm">{t.approvalHint}</p>}
+          <ol className="flex flex-col gap-3">
+            {steps.map((s, i) => {
+              const st = s.status as StepStatus;
+              const msgs = (s.messages ?? []) as UIMessage[];
+              return (
+                <li key={s.id} className="rounded-xl border border-border bg-surface p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium">
+                      {i + 1}. {s.title}
+                      <span className="ml-2 text-sm font-normal text-muted">{agentNames[s.agentId ?? ""] ?? "—"}</span>
+                    </span>
+                    <StatusBadge status={st} label={t.stepStatus[st] ?? st} />
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap text-sm text-muted">{s.instructions}</p>
+                  {st === "awaiting_approval" && msgs.length > 0 && (
+                    <div className="mt-3">
+                      <p className="text-sm">{t.toolApprovalHint}</p>
+                      <StepApprovals stepId={s.id} message={msgs[msgs.length - 1]} t={dict.chat.tools} />
+                    </div>
+                  )}
+                  {s.output && (
+                    <details className="mt-3" open={st === "completed" && i === steps.length - 1}>
+                      <summary className="cursor-pointer text-sm">{t.output}</summary>
+                      <p className="mt-2 whitespace-pre-wrap text-sm">{s.output}</p>
+                    </details>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          {status === "awaiting_plan_approval" && (
+            <form action={approvePlanAction}>
+              {hidden}
+              <button type="submit" className="rounded-md bg-accent px-4 py-2 font-medium text-accent-foreground">
+                {t.approvePlan}
+              </button>
+            </form>
+          )}
+        </section>
+      )}
+
+      {task.result && (
+        <section className="rounded-xl border border-accent bg-surface p-4">
+          <h2 className="mb-2 text-sm font-medium">{t.result}</h2>
+          <p className="whitespace-pre-wrap text-sm">{task.result}</p>
+        </section>
+      )}
+
+      <LiveActivity taskId={task.id} active={!isTerminal(status)} agentNames={agentNames} t={t} />
+    </div>
+  );
+}

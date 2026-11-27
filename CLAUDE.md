@@ -56,3 +56,15 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
 - Probar sin claves: el modelo demo ejecuta `/herramienta {json}` (p. ej. `/load_skill nombre`).
 - Panel del navegador OCULTO = `requestAnimationFrame` pausado → el contenido en streaming de Next/React se
   queda en «Cargando…». No es un bug de la app: mostrar el panel antes de verificar.
+
+## Equipos y tareas (fase 3)
+- Contrato de estados/eventos: `src/lib/office/events.ts` + `docs/eventos.md` (lo consume la fase 4).
+  Cambiar el significado de un evento exige v2.
+- Orquestador (`src/lib/office/orchestrator.ts`): cada fase es un trabajo de la cola en BD (`job`, `FOR UPDATE
+  SKIP LOCKED`); sin reintentos automáticos (los pasos pueden tener efectos). Transiciones con `transition()`
+  (condicional al estado actual: una cancelación gana a un paso en curso).
+- Worker: en proceso vía `src/instrumentation.ts` (desactivar con `MYOFICINA_WORKER=off`) o `npm run worker`.
+  En Vercel/serverless hace falta el worker aparte.
+- Eventos en vivo: `GET /api/tasks/<id>/events` (SSE, sondeo de BD 1 s, reanuda con Last-Event-ID).
+- Tests de integración con BD real: `pglite://memory://` + migraciones (ver `orchestrator.test.ts`);
+  vitest sustituye `server-only` por un módulo vacío.

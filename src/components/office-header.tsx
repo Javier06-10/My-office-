@@ -12,6 +12,9 @@ export async function OfficeHeader() {
         <Link href={`/${lang}/office`} className="text-muted hover:text-foreground">
           {dict.office.title}
         </Link>
+        <Link href={`/${lang}/office/teams`} className="text-muted hover:text-foreground">
+          {dict.office.teams}
+        </Link>
         <Link href={`/${lang}/office/settings/providers`} className="text-muted hover:text-foreground">
           {dict.office.providers}
         </Link>

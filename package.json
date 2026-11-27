@@ -11,7 +11,8 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.mts",
-    "mcp:dev": "tsx scripts/dev-mcp-server.mts"
+    "mcp:dev": "tsx scripts/dev-mcp-server.mts",
+    "worker": "node --conditions=react-server --import tsx scripts/worker.mts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.110",

@@ -3,47 +3,24 @@
  * permiso → el turno termina con `approval-requested` y la herramienta NO se ejecuta → se aplican las
  * decisiones sobre la copia "guardada" → al continuar, se ejecuta solo si se aprobó.
  */
-import {
-  convertToModelMessages,
-  dynamicTool,
-  isStepCount,
-  streamText,
-  toUIMessageStream,
-  type ToolSet,
-  type UIMessage,
-} from "ai";
+import { dynamicTool, type ToolSet, type UIMessage } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createDemoModel } from "@/lib/providers/demo-model";
 import { applyApprovals, pendingApprovalIds } from "./approvals";
+import { runAgentTurn } from "./run-turn";
 
 const SECRET = "secreto-de-prueba-para-firmar-aprobaciones";
 
-async function runTurn(history: UIMessage[], tools: ToolSet): Promise<UIMessage[]> {
-  const result = streamText({
+function runTurn(history: UIMessage[], tools: ToolSet): Promise<UIMessage[]> {
+  return runAgentTurn({
     model: createDemoModel("Prueba"),
-    messages: await convertToModelMessages(history, { tools, ignoreIncompleteToolCalls: true }),
+    history,
     tools,
-    stopWhen: isStepCount(5),
-    toolApproval: () => ({ type: "user-approval" as const }),
-    experimental_toolApprovalSecret: SECRET,
+    requiresApproval: () => true,
+    approvalSecret: SECRET,
+    maxSteps: 5,
   });
-  let final: UIMessage[] = history;
-  const stream = toUIMessageStream({
-    stream: result.stream,
-    tools,
-    originalMessages: history,
-    generateMessageId: () => `msg-${Math.random().toString(36).slice(2)}`,
-    onEnd: ({ messages }) => {
-      final = messages;
-    },
-  });
-  // Consumir el stream entero para que termine el turno.
-  const reader = stream.getReader();
-  while (!(await reader.read()).done) {
-    /* nada */
-  }
-  return final;
 }
 
 function setup() {

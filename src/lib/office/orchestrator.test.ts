@@ -1,0 +1,130 @@
+/**
+ * Integración del orquestador con BD real (PGlite en memoria) y cola real: encargo → plan → aprobación →
+ * pasos en orden → resumen, con eventos; y cancelación. Los agentes usan el modelo demo (sin red).
+ */
+import { randomBytes } from "node:crypto";
+import { beforeAll, describe, expect, it } from "vitest";
+
+process.env.DATABASE_URL = "pglite://memory://";
+process.env.BETTER_AUTH_SECRET = "x".repeat(40);
+process.env.BETTER_AUTH_URL = "http://localhost:3000";
+process.env.ENCRYPTION_KEY = randomBytes(32).toString("base64url");
+process.env.MYOFICINA_DEMO_PROVIDER = "true";
+
+type Mods = {
+  db: typeof import("@/db")["db"];
+  schema: typeof import("@/db/schema");
+  orch: typeof import("./orchestrator");
+  queue: typeof import("@/lib/queue");
+  teams: typeof import("./teams");
+};
+let m: Mods;
+const ORG = "org-test";
+
+beforeAll(async () => {
+  const { db } = await import("@/db");
+  const { migrate } = await import("drizzle-orm/pglite/migrator");
+  await migrate(db as never, { migrationsFolder: "./drizzle" });
+  m = {
+    db,
+    schema: await import("@/db/schema"),
+    orch: await import("./orchestrator"),
+    queue: await import("@/lib/queue"),
+    teams: await import("./teams"),
+  };
+  const s = m.schema;
+  await db.insert(s.user).values({ id: "u1", name: "Ana", email: "ana@example.test", emailVerified: true });
+  await db.insert(s.organization).values({ id: ORG, name: "Org", slug: "org", createdAt: new Date() });
+  await db.insert(s.office).values({ id: "of1", organizationId: ORG, name: "Principal", slug: "principal" });
+  for (const [id, name] of [
+    ["ag-lider", "Líder"],
+    ["ag-dev", "Dev"],
+  ]) {
+    await db.insert(s.agent).values({ id, organizationId: ORG, officeId: "of1", name, provider: "demo", model: "eco" });
+  }
+}, 60_000);
+
+/** Procesa la cola hasta vaciarla (lo que haría el worker). */
+async function drain() {
+  const handlers = {
+    "task.plan": (p: Record<string, unknown>) => m.orch.handlePlan(String(p.taskId)),
+    "task.step": (p: Record<string, unknown>) => m.orch.handleStep(String(p.stepId)),
+    "task.finalize": (p: Record<string, unknown>) => m.orch.handleFinalize(String(p.taskId)),
+  };
+  for (let i = 0; i < 50; i++) {
+    const job = await m.queue.claimNext();
+    if (!job) return;
+    await handlers[job.type](job.payload);
+    await m.queue.completeJob(job.id);
+  }
+  throw new Error("la cola no se vació");
+}
+
+async function newTeam() {
+  const depId = await m.teams.createDepartment(ORG, "Programación");
+  const teamId = await m.teams.createTeam(ORG, { departmentId: depId, name: "Equipo", description: "" });
+  await m.teams.setTeamMembers(
+    ORG,
+    teamId,
+    [
+      { agentId: "ag-lider", role: "Arquitecta" },
+      { agentId: "ag-dev", role: "Desarrollador" },
+    ],
+    "ag-lider",
+  );
+  return teamId;
+}
+
+describe("orquestador de tareas", () => {
+  it("planifica, espera aprobación, ejecuta los pasos en orden y resume", async () => {
+    const teamId = await newTeam();
+    const taskId = await m.orch.createTask(ORG, teamId, "u1", "Login", "Añadir inicio de sesión");
+
+    await drain();
+    let task = await m.teams.getTask(ORG, taskId);
+    expect(task?.status).toBe("awaiting_plan_approval");
+    let steps = await m.teams.taskSteps(taskId);
+    expect(steps.map((s) => s.agentId)).toEqual(["ag-lider", "ag-dev"]);
+    expect(steps.every((s) => s.status === "pending")).toBe(true);
+
+    expect(await m.orch.approvePlan(ORG, taskId)).toBe(true);
+    expect(await m.orch.approvePlan(ORG, taskId)).toBe(false); // no se aprueba dos veces
+    await drain();
+
+    task = await m.teams.getTask(ORG, taskId);
+    steps = await m.teams.taskSteps(taskId);
+    expect(task?.status).toBe("completed");
+    expect(steps.every((s) => s.status === "completed")).toBe(true);
+    expect(steps[1].output).toContain("Dev · demo");
+    expect(task?.result).toContain("Arquitecta: Líder");
+
+    const events = await m.teams.eventsAfter(ORG, taskId, 0);
+    const statuses = events.filter((e) => e.type === "task.status").map((e) => (e.payload as { status: string }).status);
+    expect(statuses).toEqual(["planning", "awaiting_plan_approval", "running", "completed"]);
+    expect(events.some((e) => e.type === "handoff" && e.agentId === "ag-lider")).toBe(true);
+    // Los ids de evento crecen: un consumidor puede reanudar con ?after=
+    expect(events.map((e) => e.id)).toEqual([...events.map((e) => e.id)].sort((a, b) => a - b));
+  });
+
+  it("cancelar antes de empezar omite los pasos y no ejecuta nada", async () => {
+    const teamId = await newTeam();
+    const taskId = await m.orch.createTask(ORG, teamId, "u1", "Otra", "Algo");
+    await drain();
+    expect(await m.orch.cancelTask(ORG, taskId)).toBe(true);
+    expect(await m.orch.approvePlan(ORG, taskId)).toBe(false);
+    await drain();
+    const task = await m.teams.getTask(ORG, taskId);
+    const steps = await m.teams.taskSteps(taskId);
+    expect(task?.status).toBe("cancelled");
+    expect(steps.every((s) => s.status === "skipped")).toBe(true);
+  });
+
+  it("no deja tocar tareas de otra organización", async () => {
+    const teamId = await newTeam();
+    const taskId = await m.orch.createTask(ORG, teamId, "u1", "Ajena", "x");
+    await drain();
+    expect(await m.orch.approvePlan("otra-org", taskId)).toBe(false);
+    expect(await m.orch.cancelTask("otra-org", taskId)).toBe(false);
+    expect(await m.teams.getTask("otra-org", taskId)).toBeNull();
+  });
+});

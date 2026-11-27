@@ -15,6 +15,8 @@ import { requireOrg } from "@/lib/session";
 import { deleteTeamAction } from "../actions";
 import { TaskForm } from "../forms";
 import { MembersForm } from "./members-form";
+import { NewMemberForm } from "./new-member-form";
+import { availableProviders } from "@/lib/providers";
 import { TeamCodeForm } from "../code-forms";
 import { sandboxKind } from "@/lib/workspace";
 import { StatusBadge } from "@/components/status-badge";
@@ -38,10 +40,11 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
   const ctx = await requireOrg(lang);
   const team = await getTeam(ctx.organizationId, teamId);
   if (!team) notFound();
-  const [members, agents, tasks] = await Promise.all([
+  const [members, agents, tasks, providers] = await Promise.all([
     teamMembers(ctx.organizationId, team.id),
     listAgents(ctx.organizationId),
     listTasks(ctx.organizationId, team.id),
+    availableProviders(ctx.organizationId),
   ]);
   const manager = canManage(ctx);
   const t = dict.teams;
@@ -104,6 +107,7 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
         {manager ? (
           <div className="flex flex-col gap-6">
             <MembersForm lang={lang} teamId={team.id} rows={rows} leadAgentId={team.leadAgentId} t={t} />
+            {providers.length > 0 && <NewMemberForm lang={lang} teamId={team.id} providers={providers} t={dict.newMember} />}
             <TeamCodeForm
               lang={lang}
               teamId={team.id}

@@ -401,5 +401,24 @@ const en: Dictionary = {
     },
     back: "Back to the team",
   },
+  newMember: {
+    title: "Create new member",
+    subtitle: "Create an agent that doesn't exist yet and add it to this team in one step.",
+    name: "Name",
+    namePlaceholder: "E.g.: UX designer",
+    role: "Role in the team",
+    rolePlaceholder: "E.g.: Design",
+    provider: "Provider",
+    model: "Model",
+    prompt: "Instructions (optional)",
+    promptHint: "If left empty, they are generated from the role and the team type.",
+    submit: "Create and add to team",
+    saved: "Member created and added to the team.",
+    errors: {
+      error: "Couldn't create it. Check name, provider and model.",
+      provider: "That provider isn't available: set up its key in Providers.",
+      forbidden: "Only the owner or an admin can create members.",
+    },
+  },
 };
 export default en;

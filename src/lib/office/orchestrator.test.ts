@@ -137,6 +137,27 @@ describe("orquestador de tareas", () => {
     expect(changes).toEqual([{ path: "notas.txt", content: "paso\npaso\n", baseContent: null }]);
   }, 60_000);
 
+  it("crear un miembro nuevo lo añade al final del equipo sin cambiar al líder", async () => {
+    const teamId = await newTeam();
+    const id = await m.teams.createTeamMember(ORG, "u1", teamId, {
+      name: "Diseñadora",
+      role: "Diseño",
+      provider: "demo",
+      model: "eco",
+      systemPrompt: "",
+    });
+    const members = await m.teams.teamMembers(ORG, teamId);
+    expect(members.map((x) => x.agentId)).toEqual(["ag-lider", "ag-dev", id]);
+    expect(members[2].role).toBe("Diseño");
+    expect((await m.teams.getTeam(ORG, teamId))?.leadAgentId).toBe("ag-lider");
+    const { eq } = await import("drizzle-orm");
+    const [created] = await m.db.select().from(m.schema.agent).where(eq(m.schema.agent.id, id));
+    expect(created.systemPrompt).toContain("Diseño");
+    await expect(
+      m.teams.createTeamMember("otra-org", "u1", teamId, { name: "x", role: "", provider: "demo", model: "eco", systemPrompt: "" }),
+    ).rejects.toThrow();
+  });
+
   it("no deja tocar tareas de otra organización", async () => {
     const teamId = await newTeam();
     const taskId = await m.orch.createTask(ORG, teamId, "u1", "Ajena", "x");

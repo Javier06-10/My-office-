@@ -404,6 +404,25 @@ const es = {
     },
     back: "Volver al equipo",
   },
+  newMember: {
+    title: "Crear nuevo miembro",
+    subtitle: "Crea un agente que aún no existe y únelo a este equipo en un paso.",
+    name: "Nombre",
+    namePlaceholder: "Ej.: Diseñadora UX",
+    role: "Rol en el equipo",
+    rolePlaceholder: "Ej.: Diseño",
+    provider: "Proveedor",
+    model: "Modelo",
+    prompt: "Instrucciones (opcional)",
+    promptHint: "Si lo dejas vacío, se generan a partir del rol y del tipo de equipo.",
+    submit: "Crear y añadir al equipo",
+    saved: "Miembro creado y añadido al equipo.",
+    errors: {
+      error: "No se pudo crear. Revisa nombre, proveedor y modelo.",
+      provider: "Ese proveedor no está disponible: configura su clave en Proveedores.",
+      forbidden: "Solo el dueño o un admin pueden crear miembros.",
+    },
+  },
 };
 export type Dictionary = typeof es;
 export default es;

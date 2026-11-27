@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { agent, department, officeEvent, task, taskStep, team, teamMember } from "@/db/schema";
-import { defaultOfficeId } from "@/lib/agents";
+import { createAgent, defaultOfficeId } from "@/lib/agents";
 
 /** Datos de departamentos, equipos y tareas. Todo filtra por `organizationId` del contexto verificado. */
 
@@ -162,4 +162,42 @@ export async function setTeamCodeSettings(
     .update(team)
     .set({ ...s, updatedAt: new Date() })
     .where(and(eq(team.organizationId, organizationId), eq(team.id, teamId)));
+}
+
+/**
+ * Crea un agente nuevo y lo añade al final del equipo (no toca al líder salvo que el equipo no tuviera).
+ * Si no se dan instrucciones, se generan a partir del rol (y del espacio de trabajo si es equipo de código).
+ */
+export async function createTeamMember(
+  organizationId: string,
+  userId: string,
+  teamId: string,
+  input: { name: string; role: string; provider: string; model: string; systemPrompt: string },
+) {
+  const t = await getTeam(organizationId, teamId);
+  if (!t) throw new Error("Equipo no válido");
+  const prompt =
+    input.systemPrompt ||
+    [
+      `Eres ${input.role || input.name} en el equipo «${t.name}». Respondes en el idioma del encargo y eres concreto.`,
+      t.workspace
+        ? "Trabajas en el espacio de trabajo del equipo con la herramienta bash: lee lo que hicieron tus compañeros antes de actuar."
+        : "Lee el trabajo de tus compañeros antes de hacer tu parte.",
+    ].join("\n");
+  const agentId = await createAgent(organizationId, userId, {
+    name: input.name,
+    description: input.role,
+    provider: input.provider,
+    model: input.model,
+    systemPrompt: prompt,
+    temperature: null,
+  });
+  const current = await teamMembers(organizationId, teamId);
+  await setTeamMembers(
+    organizationId,
+    teamId,
+    [...current.map((m) => ({ agentId: m.agentId, role: m.role })), { agentId, role: input.role }],
+    t.leadAgentId,
+  );
+  return agentId;
 }

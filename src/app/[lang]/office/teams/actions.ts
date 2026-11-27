@@ -11,6 +11,7 @@ import { approvePlan, cancelTask, createTask, resolveStepApprovals } from "@/lib
 import {
   createDepartment,
   createTeam,
+  createTeamMember,
   deleteTeam,
   getTeam,
   moveDepartment,
@@ -264,4 +265,40 @@ export async function openPullRequestAction(fd: FormData): Promise<void> {
   const path = `/${parsed.data.lang}/office/teams/${parsed.data.teamId}/tasks/${parsed.data.taskId}`;
   revalidatePath(path);
   if (!r.ok) redirect(`${path}?prError=${r.error}`);
+}
+
+export type NewMemberState = { status: "idle" | "saved" | "error" | "provider" | "forbidden" };
+
+export async function createTeamMemberAction(_p: NewMemberState, fd: FormData): Promise<NewMemberState> {
+  const parsed = z
+    .object({
+      lang,
+      teamId: uuid,
+      name: z.string().trim().min(1).max(60),
+      role: z.string().trim().max(60),
+      provider: z.string(),
+      model: z.string().trim(),
+      systemPrompt: z.string().trim().max(20_000),
+    })
+    .safeParse({
+      lang: fd.get("lang"),
+      teamId: fd.get("teamId"),
+      name: fd.get("name"),
+      role: fd.get("role") ?? "",
+      provider: fd.get("provider"),
+      model: fd.get("model"),
+      systemPrompt: fd.get("systemPrompt") ?? "",
+    });
+  if (!parsed.success || !isProvider(parsed.data.provider) || !isValidModelId(parsed.data.model)) return { status: "error" };
+  const ctx = await managerCtx();
+  if (!ctx) return { status: "forbidden" };
+  if (!(await availableProviders(ctx.organizationId)).includes(parsed.data.provider)) return { status: "provider" };
+  try {
+    await createTeamMember(ctx.organizationId, ctx.userId, parsed.data.teamId, parsed.data);
+  } catch (err) {
+    console.error("[equipos] no se pudo crear el miembro", err);
+    return { status: "error" };
+  }
+  revalidatePath(`/${parsed.data.lang}/office`, "layout");
+  return { status: "saved" };
 }

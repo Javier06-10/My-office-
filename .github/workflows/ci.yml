@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: myoficina
+          POSTGRES_PASSWORD: myoficina
+          POSTGRES_DB: myoficina
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U myoficina"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://myoficina:myoficina@localhost:5432/myoficina
+      BETTER_AUTH_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
+      BETTER_AUTH_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Migraciones contra PostgreSQL real
+        run: npm run db:migrate
+      - name: El esquema y las migraciones están sincronizados
+        run: |
+          npx drizzle-kit generate --name ci-check
+          git diff --exit-code -- drizzle || (echo "Hay cambios de esquema sin migración: ejecuta npm run db:generate" && exit 1)
+      - run: npm run build

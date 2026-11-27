@@ -46,7 +46,7 @@ Facturación (solo versión alojada): plan, créditos, libro de consumo por ejec
 |---|---|---|
 | Web | Next.js 15+, React, Tailwind, shadcn/ui | Estándar de la comunidad IA open source |
 | Oficina visual | Motor 2D en canvas/WebGL (PixiJS, MIT) + eventos en vivo por SSE/WebSocket | Muchos avatares animados sin castigar el DOM |
-| i18n | next-intl (ES/EN) | Rutas y textos traducibles desde el inicio |
+| i18n | Nativo de Next (`app/[lang]` + diccionarios tipados + `next/root-params`) | Sin dependencia extra y compatible con Cache Components de Next 16; una clave que falte en inglés rompe el build |
 | BD | PostgreSQL + Drizzle ORM | Portable (Docker, Neon, Supabase) sin atarse a un proveedor |
 | Auth | Better Auth (o Auth.js) | Corre auto-alojado sin servicio externo |
 | Modelos | Vercel AI SDK | Multi-proveedor, streaming, tool calling |

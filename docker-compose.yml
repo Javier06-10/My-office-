@@ -1,0 +1,37 @@
+# Auto-alojar MyOficina: `docker compose up -d` (antes, crea `.env` a partir de `.env.example`).
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: myoficina
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-myoficina}
+      POSTGRES_DB: myoficina
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U myoficina"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    build: { context: ., target: builder }
+    command: ["npm", "run", "db:migrate"]
+    environment:
+      DATABASE_URL: postgres://myoficina:${POSTGRES_PASSWORD:-myoficina}@db:5432/myoficina
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    build: .
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    environment:
+      DATABASE_URL: postgres://myoficina:${POSTGRES_PASSWORD:-myoficina}@db:5432/myoficina
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Define BETTER_AUTH_SECRET en .env}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  db-data:

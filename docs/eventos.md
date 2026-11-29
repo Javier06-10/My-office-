@@ -36,7 +36,7 @@ planning → awaiting_plan_approval → running ⇄ awaiting_approval → comple
 ## Tipos de evento
 | `type` | `payload` |
 |---|---|
-| `task.status` | `{ status, teamId }` (`teamId` desde v1.1: la oficina junta al equipo en la mesa de reuniones) |
+| `task.status` | `{ status, teamId, auto? }` (`teamId` desde v1.1: la oficina junta al equipo en la mesa de reuniones; `auto: true` en `running` cuando el plan lo aprobó el propio equipo en modo autónomo) |
 | `agent.state` | `{ state, detail? }` (con `agentId`) |
 | `step.status` | `{ stepId, status }` (`pending`, `running`, `awaiting_approval`, `completed`, `failed`, `skipped`) |
 | `step.output` | `{ stepId, preview }` — fragmento corto, no el resultado completo |

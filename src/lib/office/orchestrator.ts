@@ -45,7 +45,7 @@ async function emit<T extends OfficeEventType>(
 }
 
 /** Cambia el estado solo si la transición es válida y nadie lo cambió antes (p. ej. una cancelación). */
-async function transition(t: TaskRow, to: TaskStatus, extra: Partial<TaskRow> = {}): Promise<boolean> {
+async function transition(t: TaskRow, to: TaskStatus, extra: Partial<TaskRow> = {}, auto = false): Promise<boolean> {
   if (!canTransition(t.status as TaskStatus, to)) return false;
   const updated = await db
     .update(taskTable)
@@ -54,7 +54,7 @@ async function transition(t: TaskRow, to: TaskStatus, extra: Partial<TaskRow> = 
     .returning();
   if (updated.length === 0) return false;
   t.status = to;
-  await emit(t, "task.status", { status: to, teamId: t.teamId });
+  await emit(t, "task.status", auto ? { status: to, teamId: t.teamId, auto } : { status: to, teamId: t.teamId });
   return true;
 }
 
@@ -98,10 +98,11 @@ export async function createTask(organizationId: string, teamId: string, userId:
   return id;
 }
 
-export async function approvePlan(organizationId: string, taskId: string): Promise<boolean> {
+/** `auto`: lo aprobó el propio equipo (modo autónomo); la oficina mantiene la reunión visible un rato. */
+export async function approvePlan(organizationId: string, taskId: string, auto = false): Promise<boolean> {
   const t = await loadTask(taskId);
   if (!t || t.organizationId !== organizationId) return false;
-  if (!(await transition(t, "running"))) return false;
+  if (!(await transition(t, "running", {}, auto))) return false;
   const [first] = await db
     .select({ id: taskStep.id })
     .from(taskStep)
@@ -202,7 +203,7 @@ export async function handlePlan(taskId: string) {
   );
   if (!(await transition(t, "awaiting_plan_approval"))) return;
   // Modo autónomo: el equipo no espera a que el usuario apruebe el plan.
-  if (team.autonomous) await approvePlan(t.organizationId, t.id);
+  if (team.autonomous) await approvePlan(t.organizationId, t.id, true);
 }
 
 export async function handleStep(stepId: string) {

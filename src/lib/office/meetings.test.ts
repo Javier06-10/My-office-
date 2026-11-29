@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { OfficeEvent } from "./events";
 import { activeMeetings, applyMeetingEvent, attendees, CLOSING_MS, MIN_MEETING_MS, type MeetingMap } from "./meetings";
 
-const ev = (status: string, teamId?: string): OfficeEvent =>
-  ({ id: 1, taskId: "t1", agentId: null, type: "task.status", payload: { status, teamId }, createdAt: "" }) as OfficeEvent;
+const ev = (status: string, teamId?: string, auto?: boolean): OfficeEvent =>
+  ({ id: 1, taskId: "t1", agentId: null, type: "task.status", payload: { status, teamId, auto }, createdAt: "" }) as OfficeEvent;
 
 describe("reuniones", () => {
   it("planificación: empieza en planning y dura al menos el mínimo aunque el plan sea instantáneo", () => {
@@ -33,6 +33,14 @@ describe("reuniones", () => {
     m = applyMeetingEvent(m, ev("awaiting_plan_approval", "team1"), 100);
     m = applyMeetingEvent(m, ev("running", "team1"), 2000);
     expect(activeMeetings(m, 2001)).toHaveLength(0);
+  });
+
+  it("modo autónomo: el plan se aprueba solo y aun así la reunión se ve el mínimo", () => {
+    let m = applyMeetingEvent({}, ev("planning", "team1"), 0);
+    m = applyMeetingEvent(m, ev("awaiting_plan_approval", "team1"), 300);
+    m = applyMeetingEvent(m, ev("running", "team1", true), 310);
+    expect(activeMeetings(m, MIN_MEETING_MS - 1)).toHaveLength(1);
+    expect(activeMeetings(m, MIN_MEETING_MS + 1)).toHaveLength(0);
   });
 
   it("otros eventos no cambian nada", () => {

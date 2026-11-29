@@ -158,6 +158,19 @@ describe("orquestador de tareas", () => {
     ).rejects.toThrow();
   });
 
+  it("modo autónomo: el plan se aprueba solo y la tarea llega al final sin intervención", async () => {
+    const teamId = await newTeam();
+    const { eq } = await import("drizzle-orm");
+    await m.db.update(m.schema.team).set({ autonomous: true }).where(eq(m.schema.team.id, teamId));
+    const taskId = await m.orch.createTask(ORG, teamId, "u1", "Sola", "Hazlo sin preguntar");
+    await drain();
+    expect((await m.teams.getTask(ORG, taskId))?.status).toBe("completed");
+    const statuses = (await m.teams.eventsAfter(ORG, taskId, 0))
+      .filter((e) => e.type === "task.status")
+      .map((e) => (e.payload as { status: string }).status);
+    expect(statuses).toEqual(["planning", "awaiting_plan_approval", "running", "completed"]);
+  });
+
   it("no deja tocar tareas de otra organización", async () => {
     const teamId = await newTeam();
     const taskId = await m.orch.createTask(ORG, teamId, "u1", "Ajena", "x");

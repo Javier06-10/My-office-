@@ -200,7 +200,9 @@ export async function handlePlan(taskId: string) {
       instructions: s.instructions,
     })),
   );
-  await transition(t, "awaiting_plan_approval");
+  if (!(await transition(t, "awaiting_plan_approval"))) return;
+  // Modo autónomo: el equipo no espera a que el usuario apruebe el plan.
+  if (team.autonomous) await approvePlan(t.organizationId, t.id);
 }
 
 export async function handleStep(stepId: string) {
@@ -279,6 +281,8 @@ export async function handleStep(stepId: string) {
     const tools = { ...kit.tools, ...(gh?.tools ?? {}), ...(ws ? { bash: ws.bash } : {}) };
     const requiresApproval = (name: string) => {
       if (ws && name === "bash") return false;
+      // Modo autónomo con herramientas: el usuario eligió expresamente no aprobar cada herramienta.
+      if (team?.autonomous && team.autoApproveTools) return false;
       if (gh && name.startsWith("github__")) return gh.requiresApproval(name);
       return kit.requiresApproval(name);
     };
@@ -385,7 +389,7 @@ export async function handleFinalize(taskId: string) {
   }
   if (!(await transition(t, "completed", { result }))) return;
   // PR automático solo si el equipo lo eligió; si no, lo abre el usuario con un botón (aprobación).
-  if (team?.autoPr && team.repoFullName) {
+  if ((team?.autoPr || team?.autonomous) && team.repoFullName) {
     const pr = await openTaskPullRequest(t.organizationId, t.id);
     if (!pr.ok) console.error("[orquestador] no se pudo abrir el PR automático", { taskId, error: pr.error });
   }

@@ -23,6 +23,7 @@ import {
 import { isRepoFullName } from "@/lib/github/core";
 import { listUserInstallationRepos, listUserInstallations, saveInstallation, userGitHubToken } from "@/lib/github";
 import { createProgrammingDepartment } from "@/lib/office/templates";
+import { setTeamAutonomy } from "@/lib/office/room";
 import { availableProviders } from "@/lib/providers";
 import { isProvider, isValidModelId } from "@/lib/providers/catalog";
 import { openTaskPullRequest } from "@/lib/workspace";
@@ -301,4 +302,22 @@ export async function createTeamMemberAction(_p: NewMemberState, fd: FormData): 
   }
   revalidatePath(`/${parsed.data.lang}/office`, "layout");
   return { status: "saved" };
+}
+
+/** Modo autónomo de un equipo (dueño/admin). Las herramientas solo se autoaprueban si se pide expresamente. */
+export async function setTeamAutonomyAction(data: {
+  lang: string;
+  teamId: string;
+  autonomous: boolean;
+  autoApproveTools: boolean;
+}): Promise<boolean> {
+  const parsed = z
+    .object({ lang, teamId: uuid, autonomous: z.boolean(), autoApproveTools: z.boolean() })
+    .safeParse(data);
+  if (!parsed.success) return false;
+  const ctx = await managerCtx();
+  if (!ctx) return false;
+  await setTeamAutonomy(ctx.organizationId, parsed.data.teamId, parsed.data);
+  revalidatePath(`/${parsed.data.lang}/office`, "layout");
+  return true;
 }

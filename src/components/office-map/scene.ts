@@ -77,6 +77,7 @@ export class OfficeScene {
     private onSelect: (agentId: string) => void,
     private reducedMotion: boolean,
     private labels: { yourTurn: string; planning: string; closing: string },
+    private opts: { detailed?: boolean; maxScale?: number; onRoomSelect?: (roomId: string) => void } = {},
   ) {
     this.world.sortableChildren = true;
     app.stage.addChild(this.world);
@@ -93,7 +94,7 @@ export class OfficeScene {
   /** Escala y centra el plano en el lienzo. */
   fit(width: number, height: number) {
     const pad = 24;
-    const s = Math.min((width - pad * 2) / this.layout.width, (height - pad * 2) / this.layout.height, 1.25);
+    const s = Math.min((width - pad * 2) / this.layout.width, (height - pad * 2) / this.layout.height, this.opts.maxScale ?? 1.25);
     this.world.scale.set(Math.max(s, 0.2));
     this.world.position.set(
       (width - this.layout.width * this.world.scale.x) / 2,
@@ -117,8 +118,14 @@ export class OfficeScene {
         style: { fontFamily: "system-ui, sans-serif", fontSize: 16, fontWeight: "600", fill: 0x1c1b19 },
       });
       label.position.set(r.x + 18, r.y + 12);
+      if (this.opts.onRoomSelect) {
+        room.eventMode = "static";
+        room.cursor = "pointer";
+        room.on("pointertap", () => this.opts.onRoomSelect?.(r.id));
+      }
       this.add(room, -1000);
       this.add(label, -999);
+      if (this.opts.detailed) this.drawDetails(r);
 
       const p = roomProps(r);
       this.props.set(r.id, p);
@@ -168,6 +175,39 @@ export class OfficeScene {
       this.add(plant, p.plant.y);
       this.add(coffee, p.coffee.y);
     }
+  }
+
+  /** Detalles de la vista de sala: suelo de madera, ventanas con cielo, lámparas y alfombra bajo la mesa. */
+  private drawDetails(r: { x: number; y: number; w: number; h: number }) {
+    const floor = new Graphics();
+    for (let yy = r.y + 44; yy < r.y + r.h - 6; yy += 16) {
+      floor.moveTo(r.x + 8, yy).lineTo(r.x + r.w - 8, yy);
+    }
+    floor.stroke({ width: 1, color: 0x000000, alpha: 0.05 });
+    for (let xx = r.x + 40; xx < r.x + r.w - 8; xx += 90) {
+      for (let yy = r.y + 44; yy < r.y + r.h - 22; yy += 32) floor.moveTo(xx + ((yy / 16) % 2) * 45, yy).lineTo(xx + ((yy / 16) % 2) * 45, yy + 16);
+    }
+    floor.stroke({ width: 1, color: 0x000000, alpha: 0.04 });
+    this.add(floor, -998);
+    // Ventanas en la pared del fondo (entre el nombre y la pizarra).
+    const windows = new Graphics();
+    for (let i = 0; i < 3; i++) {
+      const wx = r.x + 150 + i * 70;
+      windows.roundRect(wx, r.y + 6, 52, 28, 3).fill({ color: 0xbfe3ff }).stroke({ width: 3, color: 0xffffff });
+      windows.moveTo(wx + 26, r.y + 6).lineTo(wx + 26, r.y + 34).stroke({ width: 2, color: 0xffffff });
+      windows.circle(wx + 14, r.y + 16, 5).fill({ color: 0xffffff, alpha: 0.8 });
+    }
+    this.add(windows, -997);
+    // Lámparas de techo: halos de luz cálida sobre los puestos.
+    const lights = new Graphics();
+    for (const d of this.layout.desks.filter((d) => d.x > r.x && d.x < r.x + r.w && d.y > r.y && d.y < r.y + r.h)) {
+      lights.circle(d.x - 6, d.y - 20, 46).fill({ color: 0xfff3c4, alpha: 0.18 });
+    }
+    this.add(lights, -996);
+    // Alfombra bajo la mesa de reuniones.
+    const p = roomProps(r as never);
+    const rug = new Graphics().roundRect(p.table.x - 80, p.table.y - 52, 160, 104, 14).fill({ color: 0x8b5cf6, alpha: 0.12 });
+    this.add(rug, -995);
   }
 
   /** Puesto de trabajo: silla detrás, el agente sentado, y delante el escritorio con PC, teclado y torre. */

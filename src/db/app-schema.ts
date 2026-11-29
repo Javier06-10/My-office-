@@ -247,6 +247,10 @@ export const team = pgTable(
     baseBranch: text("base_branch"),
     /** Abrir el PR sin pedir permiso al terminar (por defecto: pide aprobación). */
     autoPr: boolean("auto_pr").notNull().default(false),
+    /** Modo autónomo: el plan se aprueba solo y el PR se abre solo (sin pedir permiso al usuario). */
+    autonomous: boolean("autonomous").notNull().default(false),
+    /** Con el modo autónomo, aprobar también las herramientas que piden permiso (riesgo: lo elige el usuario). */
+    autoApproveTools: boolean("auto_approve_tools").notNull().default(false),
     ...timestamps,
   },
   (t) => [

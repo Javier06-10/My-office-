@@ -104,3 +104,9 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
   a por café; nunca en `agent.focus` (modo enfoque, piloto rojo en su mesa).
 - Reuniones (`src/lib/office/meetings.ts`, puro y probado): planificación desde `planning` hasta el plan listo
   (mín. 12 s; termina en el acto si la tarea arranca) y cierre de 6 s al completar. `task.status` lleva `teamId`.
+- Vista de sala (`/office/rooms/<departmentId>`, `room-view.tsx`): clic en el suelo de una sala del plano.
+  Plano grande en modo detallado, "quién hace qué" (`roomData().work`), aprobaciones de plan y de
+  herramientas resolubles ahí, actividad y modo autónomo por equipo. Lógica viva compartida: `use-office-live.ts`.
+  El plano solo se reconstruye si cambia `sceneKey` (refrescos con datos iguales no parpadean).
+- Modo autónomo (`team.autonomous`): plan aprobado solo y PR automático. `team.autoApproveTools` (aparte,
+  con aviso) aprueba también herramientas MCP; `bash` del sandbox nunca pide permiso.

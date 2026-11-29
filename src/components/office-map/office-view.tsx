@@ -3,15 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { setFocusAction } from "@/app/[lang]/office/actions";
-import { activeMeetings, applyMeetingEvent, attendees, type MeetingMap } from "@/lib/office/meetings";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
-import type { AgentState, OfficeEvent } from "@/lib/office/events";
 import { computeLayout } from "@/lib/office/layout";
-import { applyEvent, visibleState, type LiveMap } from "@/lib/office/live-state";
 import type { OfficeSnapshot } from "@/lib/office/snapshot";
+import { COMMON_ROOM_ID } from "@/lib/office/layout";
 import { OfficeMap } from "./office-map";
+import { useOfficeLive } from "./use-office-live";
 
 type Props = {
   lang: Locale;
@@ -26,64 +25,13 @@ type Props = {
  */
 export function OfficeView({ lang, snapshot, t, states }: Props) {
   const [view, setView] = useState<"map" | "list">("map");
-  const [live, setLive] = useState<LiveMap>(snapshot.live);
   const [selected, setSelected] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const [handoff, setHandoff] = useState<{ key: number; from: string; to: string } | null>(null);
-  const [celebrate, setCelebrate] = useState<{ key: number; agentIds: string[] } | null>(null);
   const router = useRouter();
   const [focusError, setFocusError] = useState(false);
-  // Reuniones en curso: las tareas que ya estaban planificándose al abrir la página, y luego por eventos.
-  const [meetingMap, setMeetingMap] = useState<MeetingMap>(() => {
-    const start = Date.now();
-    const m: MeetingMap = {};
-    for (const tk of snapshot.tasks) {
-      if (tk.status === "planning") m[tk.id] = { taskId: tk.id, teamId: tk.teamId, kind: "planning", startedAt: start, endsAt: null };
-    }
-    return m;
+  const { live, visible, meetings, inMeeting, handoff, celebrate, announcement } = useOfficeLive(snapshot, {
+    announce: t.announce,
+    states,
   });
-  const liveRef = useRef(live);
-  useEffect(() => {
-    liveRef.current = live;
-  }, [live]);
-  const [announcement, setAnnouncement] = useState("");
-  const names = useMemo(() => new Map(snapshot.agents.map((a) => [a.id, a.name])), [snapshot.agents]);
-  const lastAnnounced = useRef(0);
-
-  // Reloj para que done/error/handing_off caduquen a "libre".
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  useEffect(() => {
-    const es = new EventSource(`/api/office/events?after=${snapshot.lastEventId}`);
-    es.onmessage = (msg) => {
-      const e = JSON.parse(msg.data) as OfficeEvent;
-      setLive((prev) => applyEvent(prev, e));
-      setMeetingMap((prev) => applyMeetingEvent(prev, e, Date.now()));
-      if (e.type === "task.status" && (e.payload as { status: string }).status === "completed") {
-        // Celebra en la sala de quienes trabajaron en esa tarea.
-        const ids = Object.entries(liveRef.current)
-          .filter(([, v]) => v.taskId === e.taskId)
-          .map(([id]) => id);
-        if (ids.length) setCelebrate({ key: e.id, agentIds: ids });
-      }
-      if (e.type === "handoff" && e.agentId) {
-        setHandoff({ key: e.id, from: e.agentId, to: (e.payload as { toAgentId: string }).toAgentId });
-      }
-      if (e.type === "agent.state" && e.agentId) {
-        const st = (e.payload as { state: AgentState }).state;
-        // Anuncia lo importante (permiso pedido, errores) siempre; el resto como mucho cada 4 s.
-        const urgent = st === "waiting_approval" || st === "error";
-        if (urgent || Date.now() - lastAnnounced.current > 4000) {
-          lastAnnounced.current = Date.now();
-          setAnnouncement(t.announce.replace("{name}", names.get(e.agentId) ?? "").replace("{state}", states[st]));
-        }
-      }
-    };
-    return () => es.close();
-  }, [snapshot.lastEventId, names, states, t.announce]);
 
   const layout = useMemo(
     () =>
@@ -95,26 +43,6 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
       }),
     [snapshot.departments, snapshot.agents, t.commonRoom],
   );
-  const visible = useMemo(() => {
-    const out: Record<string, AgentState> = {};
-    for (const a of snapshot.agents) out[a.id] = visibleState(live[a.id], now);
-    return out;
-  }, [snapshot.agents, live, now]);
-
-  // Asistentes de cada reunión: el equipo, salvo quien esté trabajando en otra cosa.
-  const meetings = useMemo(
-    () =>
-      activeMeetings(meetingMap, now).map((m) => ({
-        taskId: m.taskId,
-        kind: m.kind,
-        agentIds: attendees(snapshot.teams.find((tm) => tm.id === m.teamId)?.agentIds ?? [], (id) => {
-          const st = visible[id];
-          return (st === "thinking" || st === "using_tool" || st === "waiting_approval") && live[id]?.taskId !== m.taskId;
-        }),
-      })),
-    [meetingMap, now, snapshot.teams, visible, live],
-  );
-  const inMeeting = (id: string) => meetings.some((m) => m.agentIds.includes(id));
 
   const roomOf = (id: string) => {
     const desk = layout.desks.find((d) => d.agentId === id);
@@ -151,6 +79,7 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
         </span>
       </div>
 
+      {view === "map" && <p className="text-xs text-muted">{t.enterHint}</p>}
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
@@ -167,6 +96,9 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
               onSelect={setSelected}
               handoff={handoff}
               celebrate={celebrate}
+              onRoomSelect={(roomId) => {
+                if (roomId !== COMMON_ROOM_ID) router.push(`/${lang}/office/rooms/${roomId}`);
+              }}
               label={t.mapLabel}
               labels={{ yourTurn: t.yourTurn, planning: t.planning, closing: t.closing }}
             />

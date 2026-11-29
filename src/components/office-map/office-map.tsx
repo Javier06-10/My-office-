@@ -18,6 +18,11 @@ type Props = {
   celebrate: { key: number; agentIds: string[] } | null;
   label: string;
   labels: { yourTurn: string; planning: string; closing: string };
+  /** Vista de una sala: más detalle y más zoom. */
+  detailed?: boolean;
+  maxScale?: number;
+  /** Clic en el suelo de una sala (para "entrar" en ella). */
+  onRoomSelect?: (roomId: string) => void;
 };
 
 function readTheme(el: HTMLElement): Theme {
@@ -37,7 +42,21 @@ function readTheme(el: HTMLElement): Theme {
  * Lienzo PixiJS de la oficina. PixiJS se carga solo en el navegador. La escena se reconstruye si cambia la
  * distribución o los agentes; los estados, la selección y los traspasos se aplican sin reconstruir.
  */
-export function OfficeMap({ layout, agents, meetings, states, selected, onSelect, handoff, celebrate, label, labels }: Props) {
+export function OfficeMap({
+  layout,
+  agents,
+  meetings,
+  states,
+  selected,
+  onSelect,
+  handoff,
+  celebrate,
+  label,
+  labels,
+  detailed = false,
+  maxScale,
+  onRoomSelect,
+}: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const onSelectRef = useRef(onSelect);
@@ -45,7 +64,15 @@ export function OfficeMap({ layout, agents, meetings, states, selected, onSelect
   const selectedRef = useRef(selected);
   const labelsRef = useRef(labels);
   const meetingsRef = useRef(meetings);
+  const layoutRef = useRef(layout);
+  const agentsRef = useRef(agents);
+  const onRoomSelectRef = useRef(onRoomSelect);
+  // La escena solo se reconstruye si cambia de verdad lo que se dibuja (no por un refresco con datos iguales).
+  const sceneKey = JSON.stringify({ d: layout.desks, r: layout.rooms, a: agents.map((x) => [x.id, x.name, x.appearance, x.focus, x.coder]) });
   useEffect(() => {
+    layoutRef.current = layout;
+    agentsRef.current = agents;
+    onRoomSelectRef.current = onRoomSelect;
     labelsRef.current = labels;
     meetingsRef.current = meetings;
     onSelectRef.current = onSelect;
@@ -83,7 +110,16 @@ export function OfficeMap({ layout, agents, meetings, states, selected, onSelect
       app.canvas.setAttribute("aria-hidden", "true");
       host.appendChild(app.canvas);
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const scene = new OfficeScene(app, layout, agents, readTheme(host), (id) => onSelectRef.current(id), reduced, labelsRef.current);
+      const scene = new OfficeScene(
+        app,
+        layoutRef.current,
+        agentsRef.current,
+        readTheme(host),
+        (id) => onSelectRef.current(id),
+        reduced,
+        labelsRef.current,
+        { detailed, maxScale, onRoomSelect: onRoomSelectRef.current ? (id) => onRoomSelectRef.current?.(id) : undefined },
+      );
       scene.setStates(statesRef.current);
       scene.setMeetings(meetingsRef.current);
       scene.select(selectedRef.current);
@@ -97,7 +133,7 @@ export function OfficeMap({ layout, agents, meetings, states, selected, onSelect
       disposed = true;
       cleanup();
     };
-  }, [layout, agents]);
+  }, [sceneKey, detailed, maxScale]);
 
   useEffect(() => {
     sceneRef.current?.setStates(states);

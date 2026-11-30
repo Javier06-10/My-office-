@@ -15,7 +15,7 @@ export type TeamOverview = {
   repoFullName: string | null;
   autonomous: boolean;
   workspace: boolean;
-  members: { id: string; name: string; color: string; lead: boolean }[];
+  members: { id: string; name: string; role: string; color: string; lead: boolean }[];
   activeTasks: number;
 };
 
@@ -24,7 +24,7 @@ export async function teamsOverview(organizationId: string): Promise<TeamOvervie
   const [teams, members, active] = await Promise.all([
     db.select().from(team).where(eq(team.organizationId, organizationId)).orderBy(asc(team.createdAt)),
     db
-      .select({ teamId: teamMember.teamId, id: agent.id, name: agent.name, appearance: agent.appearance })
+      .select({ teamId: teamMember.teamId, id: agent.id, name: agent.name, role: teamMember.role, appearance: agent.appearance })
       .from(teamMember)
       .innerJoin(agent, eq(agent.id, teamMember.agentId))
       .where(eq(agent.organizationId, organizationId))
@@ -46,7 +46,13 @@ export async function teamsOverview(organizationId: string): Promise<TeamOvervie
     workspace: t.workspace,
     members: members
       .filter((m) => m.teamId === t.id)
-      .map((m) => ({ id: m.id, name: m.name, color: resolveAppearance(m.id, m.appearance).color, lead: m.id === t.leadAgentId })),
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        role: m.role,
+        color: resolveAppearance(m.id, m.appearance).color,
+        lead: m.id === t.leadAgentId,
+      })),
     activeTasks: Number(active.find((a) => a.teamId === t.id)?.n ?? 0),
   }));
 }

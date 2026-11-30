@@ -54,8 +54,8 @@ async function Office({ lang, dict }: { lang: Locale; dict: Dictionary }) {
           <CreateMenu
             label={dict.office.create}
             options={[
-              { href: `/${lang}/office/teams#new-team`, label: dict.office.createTeam, hint: dict.office.createTeamHint, icon: "team" },
-              { href: `/${lang}/office/teams#new-department`, label: dict.office.createDepartment, hint: dict.office.createDepartmentHint, icon: "department" },
+              { href: `/${lang}/office/teams?new=team`, label: dict.office.createTeam, hint: dict.office.createTeamHint, icon: "team" },
+              { href: `/${lang}/office/teams?new=department`, label: dict.office.createDepartment, hint: dict.office.createDepartmentHint, icon: "department" },
             ]}
           />
         )}

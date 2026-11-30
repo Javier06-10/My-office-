@@ -15,12 +15,12 @@ export async function listDepartments(organizationId: string) {
     .orderBy(asc(department.position), asc(department.createdAt));
 }
 
-export async function createDepartment(organizationId: string, name: string) {
+export async function createDepartment(organizationId: string, name: string, color: string | null = null) {
   const officeId = await defaultOfficeId(organizationId);
   if (!officeId) throw new Error("La organización no tiene oficina");
   const existing = await listDepartments(organizationId);
   const id = crypto.randomUUID();
-  await db.insert(department).values({ id, organizationId, officeId, name, position: existing.length });
+  await db.insert(department).values({ id, organizationId, officeId, name, color, position: existing.length });
   return id;
 }
 

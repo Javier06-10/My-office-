@@ -15,8 +15,7 @@ import { canManage } from "@/lib/org-context";
 import { availableProviders } from "@/lib/providers";
 import { requireOrg } from "@/lib/session";
 import { departmentColorAction, moveDepartmentAction } from "./actions";
-import { ProgrammingTemplateForm } from "./code-forms";
-import { DepartmentForm, TeamForm } from "./forms";
+import { CreateModals } from "./create-modals";
 
 export default async function TeamsPage() {
   const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
@@ -64,8 +63,8 @@ async function Teams({ lang, dict }: { lang: Locale; dict: Dictionary }) {
           <CreateMenu
             label={dict.office.create}
             options={[
-              { href: "#new-team", label: dict.office.createTeam, hint: dict.office.createTeamHint, icon: "team" },
-              { href: "#new-department", label: dict.office.createDepartment, hint: dict.office.createDepartmentHint, icon: "department" },
+              { href: "?new=team", label: dict.office.createTeam, hint: dict.office.createTeamHint, icon: "team" },
+              { href: "?new=department", label: dict.office.createDepartment, hint: dict.office.createDepartmentHint, icon: "department" },
             ]}
           />
         )}
@@ -85,6 +84,16 @@ async function Teams({ lang, dict }: { lang: Locale; dict: Dictionary }) {
           <Sparkles aria-hidden className="h-6 w-6 text-accent" />
           <p className="font-medium">{t.emptyTitle}</p>
           <p className="max-w-md text-sm text-muted">{t.emptyBody}</p>
+          {manager && (
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+              <Link href="?new=department" scroll={false} className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground">
+                {dict.office.createDepartment}
+              </Link>
+              <Link href="?new=team" scroll={false} className="rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-background">
+                {dict.office.createTeam}
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
@@ -154,7 +163,8 @@ async function Teams({ lang, dict }: { lang: Locale; dict: Dictionary }) {
                 {manager && (
                   <li>
                     <Link
-                      href="#new-team"
+                      href={`?new=team&department=${d.id}`}
+                      scroll={false}
                       className="flex h-full min-h-36 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border text-sm text-muted transition-colors hover:border-accent hover:text-accent"
                     >
                       <Plus aria-hidden className="h-5 w-5" />
@@ -169,20 +179,18 @@ async function Teams({ lang, dict }: { lang: Locale; dict: Dictionary }) {
         })}
       </div>
 
-      {/* Crear */}
-      {manager ? (
-        <section className="flex flex-col gap-4">
-          <h2 className="text-xs font-medium uppercase tracking-wide text-muted">{t.createSection}</h2>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <TeamForm lang={lang} t={t} categories={dict.teamCategories} departments={departments.map((d) => ({ id: d.id, name: d.name }))} />
-            <div className="flex flex-col gap-4">
-              <DepartmentForm lang={lang} t={t} />
-              {providers.length > 0 && <ProgrammingTemplateForm lang={lang} providers={providers} t={dict.template} />}
-            </div>
-          </div>
-        </section>
-      ) : (
-        <p className="text-sm text-muted">{t.forbidden}</p>
+      {!manager && <p className="text-sm text-muted">{t.forbidden}</p>}
+
+      {/* Modales de creación (?new=team | ?new=department): leen la URL, por eso van en Suspense. */}
+      {manager && (
+        <Suspense>
+          <CreateModals
+            lang={lang}
+            dict={dict}
+            departments={departments.map((d, i) => ({ id: d.id, name: d.name, color: resolveRoomColor(i, d.color) }))}
+            providers={providers}
+          />
+        </Suspense>
       )}
     </>
   );

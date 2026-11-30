@@ -43,11 +43,17 @@ async function managerCtx() {
 }
 
 export async function createDepartmentAction(_p: FormState, fd: FormData): Promise<FormState> {
-  const parsed = z.object({ lang, name: z.string().trim().min(1).max(60) }).safeParse(Object.fromEntries(fd));
+  const parsed = z
+    .object({
+      lang,
+      name: z.string().trim().min(1).max(60),
+      color: z.union([z.string().regex(/^#[0-9a-fA-F]{6}$/), z.literal("")]).optional(),
+    })
+    .safeParse(Object.fromEntries(fd));
   if (!parsed.success) return { status: "error" };
   const ctx = await managerCtx();
   if (!ctx) return { status: "forbidden" };
-  await createDepartment(ctx.organizationId, parsed.data.name);
+  await createDepartment(ctx.organizationId, parsed.data.name, parsed.data.color || null);
   revalidatePath(`/${parsed.data.lang}/office`, "layout");
   return { status: "saved" };
 }
@@ -56,8 +62,10 @@ export async function createTeamAction(_p: FormState, fd: FormData): Promise<For
   const parsed = z
     .object({
       lang,
-      // "auto": la sala con el nombre de la categoría (se crea si no existe).
-      departmentId: z.union([uuid, z.literal("auto")]),
+      // "auto": el departamento con el nombre de la categoría (se crea si no existe).
+      // "new": un departamento nuevo con el nombre de `newDepartment` (o el de la categoría si viene vacío).
+      departmentId: z.union([uuid, z.literal("auto"), z.literal("new")]),
+      newDepartment: z.string().trim().max(60).optional(),
       category: z.string().refine(isTeamCategory),
       name: z.string().trim().min(1).max(60),
       description: z.string().trim().max(300),
@@ -67,11 +75,12 @@ export async function createTeamAction(_p: FormState, fd: FormData): Promise<For
   const ctx = await managerCtx();
   if (!ctx) return { status: "forbidden" };
   const { departmentId, category, name, description } = parsed.data;
-  const roomName = (parsed.data.lang === "en" ? en : es).teamCategories[category];
+  const categoryName = (parsed.data.lang === "en" ? en : es).teamCategories[category];
+  const roomName = departmentId === "new" && parsed.data.newDepartment ? parsed.data.newDepartment : categoryName;
   let teamId: string;
   try {
     teamId = await createTeam(ctx.organizationId, {
-      departmentId: departmentId === "auto" ? null : departmentId,
+      departmentId: departmentId === "auto" || departmentId === "new" ? null : departmentId,
       roomName,
       category,
       name,

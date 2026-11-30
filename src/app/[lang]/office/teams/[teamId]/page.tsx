@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -75,8 +76,8 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <Link href={`/${lang}/office/teams`} className="text-sm text-muted hover:text-foreground">
-            ← {t.back}
+          <Link href={`/${lang}/office/teams`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
+            <ArrowLeft aria-hidden className="h-4 w-4" /> {t.back}
           </Link>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">{team.name}</h1>
           {team.description && <p className="text-sm text-muted">{team.description}</p>}

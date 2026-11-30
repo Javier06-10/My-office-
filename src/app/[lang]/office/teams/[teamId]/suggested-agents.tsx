@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, Loader2, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Locale } from "@/i18n/config";
@@ -63,7 +64,8 @@ export function SuggestedAgents({
       return res.status === "saved";
     });
 
-  const addButton = "shrink-0 rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-foreground disabled:opacity-60";
+  const addButton =
+    "inline-flex shrink-0 items-center gap-1 rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-foreground disabled:opacity-60";
 
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
@@ -141,10 +143,17 @@ export function SuggestedAgents({
                     <span className="block text-xs text-muted">{a.role}</span>
                   </span>
                   {already ? (
-                    <span className="shrink-0 rounded-md border border-border px-2 py-1 text-xs text-muted">✓ {t.inTeam}</span>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted">
+                      <Check aria-hidden className="h-3.5 w-3.5" /> {t.inTeam}
+                    </span>
                   ) : (
                     <button type="button" disabled={busy !== null || !provider} onClick={() => addNew(a)} className={addButton}>
-                      {busy === `new:${a.name}` ? "…" : `＋ ${t.add}`}
+                      {busy === `new:${a.name}` ? (
+                        <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Plus aria-hidden className="h-3.5 w-3.5" />
+                      )}
+                      {t.add}
                     </button>
                   )}
                 </span>

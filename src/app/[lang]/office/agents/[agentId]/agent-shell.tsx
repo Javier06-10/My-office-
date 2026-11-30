@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -29,8 +30,8 @@ export async function AgentShell({ lang, dict, agentId, activeConversationId, ch
   return (
     <div className="grid min-h-0 flex-1 gap-6 md:grid-cols-[16rem_1fr]">
       <aside className="flex flex-col gap-4">
-        <Link href={`/${lang}/office`} className="text-sm text-muted hover:text-foreground">
-          ← {t.backToOffice}
+        <Link href={`/${lang}/office`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
+          <ArrowLeft aria-hidden className="h-4 w-4" /> {t.backToOffice}
         </Link>
         <div>
           <h1 className="text-xl font-semibold">{agent.name}</h1>

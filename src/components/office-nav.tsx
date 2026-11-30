@@ -1,9 +1,17 @@
 "use client";
 
+import { Building2, GitBranch, KeyRound, Plug, Puzzle, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-type Item = { href: string; label: string; icon: string };
+const ICONS = { office: Building2, teams: Users, providers: KeyRound, skills: Puzzle, mcp: Plug, github: GitBranch };
+export type NavItem = { href: string; label: string; icon: keyof typeof ICONS };
+type Item = NavItem;
+
+function NavIcon({ name }: { name: NavItem["icon"] }) {
+  const Icon = ICONS[name];
+  return <Icon aria-hidden className="h-4 w-4" />;
+}
 
 /**
  * Navegación de la oficina: marca la sección en la que estás (fondo y color de acento) y responde al pasar
@@ -30,9 +38,7 @@ export function OfficeNav({ items, label }: { items: Item[]; label: string }) {
                 : "text-muted hover:bg-background hover:text-foreground"
             }`}
           >
-            <span aria-hidden className="text-xs">
-              {it.icon}
-            </span>
+            <NavIcon name={it.icon} />
             {it.label}
           </Link>
         );
@@ -47,9 +53,7 @@ export function OfficeNavFallback({ items, label }: { items: Item[]; label: stri
     <nav aria-label={label} className="flex items-center gap-1 rounded-full border border-border bg-surface p-1 text-sm">
       {items.map((it) => (
         <Link key={it.href} href={it.href} className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-muted">
-          <span aria-hidden className="text-xs">
-            {it.icon}
-          </span>
+          <NavIcon name={it.icon} />
           {it.label}
         </Link>
       ))}

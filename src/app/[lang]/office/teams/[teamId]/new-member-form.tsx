@@ -1,5 +1,6 @@
 "use client";
 
+import { UserPlus } from "lucide-react";
 import { useActionState, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
@@ -26,7 +27,10 @@ export function NewMemberForm({
 
   return (
     <details className="rounded-xl border border-border bg-surface p-5" open={state.status !== "idle" && state.status !== "saved"}>
-      <summary className="cursor-pointer font-medium">＋ {t.title}</summary>
+      <summary className="flex cursor-pointer items-center gap-2 font-medium">
+        <UserPlus aria-hidden className="h-4 w-4" />
+        {t.title}
+      </summary>
       <p className="mt-1 text-xs text-muted">{t.subtitle}</p>
       <form action={action} className="mt-3 flex flex-col gap-3">
         <input type="hidden" name="lang" value={lang} />

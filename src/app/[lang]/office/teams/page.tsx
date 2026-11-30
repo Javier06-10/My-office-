@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, Check } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { OfficeHeader } from "@/components/office-header";
@@ -63,7 +64,7 @@ async function Teams({ lang, t, dict }: { lang: Locale; t: Dictionary["teams"]; 
                       {a.roomColor}
                       <input type="color" name="color" defaultValue={resolveRoomColor(index, d.color)} className="h-6 w-8 cursor-pointer" />
                     </label>
-                    <button type="submit" aria-label={a.roomColor} className="rounded border border-border px-2 py-0.5">✓</button>
+                    <button type="submit" aria-label={a.roomColor} className="rounded border border-border p-1"><Check aria-hidden className="h-3.5 w-3.5" /></button>
                   </form>
                   {[-1, 1].map((dir) => (
                     <form key={dir} action={moveDepartmentAction}>
@@ -74,9 +75,9 @@ async function Teams({ lang, t, dict }: { lang: Locale; t: Dictionary["teams"]; 
                         type="submit"
                         disabled={(dir === -1 && index === 0) || (dir === 1 && index === departments.length - 1)}
                         aria-label={dir === -1 ? a.moveUp : a.moveDown}
-                        className="rounded border border-border px-2 py-0.5 disabled:opacity-40"
+                        className="rounded border border-border p-1 disabled:opacity-40"
                       >
-                        {dir === -1 ? "↑" : "↓"}
+                        {dir === -1 ? <ArrowUp aria-hidden className="h-3.5 w-3.5" /> : <ArrowDown aria-hidden className="h-3.5 w-3.5" />}
                       </button>
                     </form>
                   ))}

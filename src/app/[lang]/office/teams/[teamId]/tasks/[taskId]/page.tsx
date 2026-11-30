@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import type { UIMessage } from "ai";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -70,8 +71,8 @@ async function Content({
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Link href={`/${lang}/office/teams/${teamId}`} className="text-sm text-muted hover:text-foreground">
-            ← {t.back}
+          <Link href={`/${lang}/office/teams/${teamId}`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
+            <ArrowLeft aria-hidden className="h-4 w-4" /> {t.back}
           </Link>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">{task.title}</h1>
         </div>

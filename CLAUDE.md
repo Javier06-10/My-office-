@@ -111,5 +111,8 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
 - Modo autónomo (`team.autonomous`): plan aprobado solo y PR automático. `team.autoApproveTools` (aparte,
   con aviso) aprueba también herramientas MCP; `bash` del sandbox nunca pide permiso.
 - **No correr `next build` con `npm run dev` abierto**: el build escribe en `.next/` (incl. `standalone`) y el
-  dev lo vigila → recompila y recarga las páginas en bucle. Tras un build, reiniciar el dev (y borrar `.next/dev`
-  si Tailwind no recoge clases nuevas, p. ej. variantes `2xl:` que no aparecen en el CSS).
+  dev lo vigila → recompila y recarga las páginas en bucle (log: `✓ Compiled in 0ms` + `GET` sin parar). Arreglo:
+  parar el dev, borrar `.next` ENTERO (no basta `.next/dev`) y arrancar. Lo mismo si Tailwind no recoge clases
+  nuevas (p. ej. variantes `2xl:` que no aparecen en el CSS).
+- Iconos: `lucide-react` (ISC). Nada de emojis como iconos. En componentes servidor → cliente se pasa la CLAVE del
+  icono (string), no el componente (no es serializable).

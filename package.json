@@ -30,6 +30,7 @@
     "diff": "^9.0.0",
     "drizzle-orm": "^0.45.4",
     "guarded-fetch": "^0.3.0",
+    "lucide-react": "^1.84.0",
     "negotiator": "^1.1.0",
     "next": "16.4.6",
     "pixi.js": "^8.23.0",

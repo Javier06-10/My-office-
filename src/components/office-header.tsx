@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { getDictionary, getLocale } from "@/i18n/dictionaries";
-import { OfficeNav, OfficeNavFallback } from "./office-nav";
+import { OfficeNav, OfficeNavFallback, type NavItem } from "./office-nav";
 import { SignOutButton } from "./sign-out-button";
 import { SiteHeader } from "./site-header";
 
@@ -8,13 +8,13 @@ import { SiteHeader } from "./site-header";
 export async function OfficeHeader() {
   const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
   const o = dict.office;
-  const items = [
-    { href: `/${lang}/office`, label: o.title, icon: "🏢" },
-    { href: `/${lang}/office/teams`, label: o.teams, icon: "👥" },
-    { href: `/${lang}/office/settings/providers`, label: o.providers, icon: "🔑" },
-    { href: `/${lang}/office/settings/skills`, label: o.skills, icon: "🧩" },
-    { href: `/${lang}/office/settings/mcp`, label: o.mcp, icon: "🔌" },
-    { href: `/${lang}/office/settings/github`, label: o.github, icon: "⎇" },
+  const items: NavItem[] = [
+    { href: `/${lang}/office`, label: o.title, icon: "office" },
+    { href: `/${lang}/office/teams`, label: o.teams, icon: "teams" },
+    { href: `/${lang}/office/settings/providers`, label: o.providers, icon: "providers" },
+    { href: `/${lang}/office/settings/skills`, label: o.skills, icon: "skills" },
+    { href: `/${lang}/office/settings/mcp`, label: o.mcp, icon: "mcp" },
+    { href: `/${lang}/office/settings/github`, label: o.github, icon: "github" },
   ];
   return (
     <SiteHeader>

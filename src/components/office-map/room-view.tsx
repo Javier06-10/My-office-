@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
@@ -82,8 +83,8 @@ export function RoomView({ lang, snapshot, room, dict }: Props) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <Link href={`/${lang}/office`} className="text-sm text-muted hover:text-foreground">
-            ← {t.back}
+          <Link href={`/${lang}/office`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
+            <ArrowLeft aria-hidden className="h-4 w-4" /> {t.back}
           </Link>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">{room.department.name}</h1>
         </div>

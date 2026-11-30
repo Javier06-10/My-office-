@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRight } from "lucide-react";
 import { useActionState, useMemo, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
@@ -96,8 +97,8 @@ export function ImportPicker({ lang, teamId, installations, adjustUrl, t }: Prop
         ))}
       </ul>
 
-      <a href={adjustUrl} className="text-sm text-muted underline">
-        {t.adjust} →
+      <a href={adjustUrl} className="inline-flex items-center gap-1 text-sm text-muted underline">
+        {t.adjust} <ArrowRight aria-hidden className="h-3.5 w-3.5" />
       </a>
     </div>
   );

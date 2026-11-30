@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, ChevronDown, Globe } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
@@ -45,11 +46,9 @@ export function LanguageSwitcher({ current, label }: { current: Locale; label: s
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-foreground hover:bg-background"
       >
-        <span aria-hidden>🌐</span>
+        <Globe aria-hidden className="h-4 w-4 text-muted" />
         {current.toUpperCase()}
-        <span aria-hidden className={`text-[10px] text-muted transition-transform ${open ? "rotate-180" : ""}`}>
-          ▼
-        </span>
+        <ChevronDown aria-hidden className={`h-3.5 w-3.5 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <ul id={menuId} className="absolute right-0 z-50 mt-2 min-w-40 overflow-hidden rounded-xl border border-border bg-surface py-1 shadow-lg">
@@ -67,7 +66,7 @@ export function LanguageSwitcher({ current, label }: { current: Locale; label: s
                 className={`flex items-center justify-between gap-3 px-3 py-2 hover:bg-background ${l === current ? "font-medium" : "text-muted"}`}
               >
                 {NAMES[l]}
-                {l === current && <span aria-hidden className="text-accent">✓</span>}
+                {l === current && <Check aria-hidden className="h-4 w-4 text-accent" />}
               </Link>
             </li>
           ))}

@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { setFocusAction } from "@/app/[lang]/office/actions";
@@ -272,7 +273,9 @@ function DepartmentsPanel({
                 <span className="inline-block h-3 w-3 shrink-0 rounded-sm border border-border" style={{ backgroundColor: d.color }} aria-hidden />
                 <span className="truncate">{d.name}</span>
                 {busy && <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden />}
-                <span className="ml-auto text-xs text-muted opacity-0 transition-opacity group-hover:opacity-100">{t.enterRoom} →</span>
+                <span className="ml-auto inline-flex items-center gap-0.5 text-xs text-muted opacity-0 transition-opacity group-hover:opacity-100">
+                  {t.enterRoom} <ArrowRight aria-hidden className="h-3 w-3" />
+                </span>
               </span>
               <span className="text-xs text-muted">
                 {teams.length === 1 ? t.teamsOne : t.teamsCount.replace("{n}", String(teams.length))} ·{" "}

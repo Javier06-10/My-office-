@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -46,8 +47,8 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
 
   const header = (
     <div>
-      <Link href={`/${lang}/office/teams/${team.id}`} className="text-sm text-muted hover:text-foreground">
-        ← {t.back}
+      <Link href={`/${lang}/office/teams/${team.id}`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-foreground">
+        <ArrowLeft aria-hidden className="h-4 w-4" /> {t.back}
       </Link>
       <h1 className="mt-1 text-3xl font-semibold tracking-tight">{t.title}</h1>
       <p className="mt-1 text-sm text-muted">{t.subtitle}</p>

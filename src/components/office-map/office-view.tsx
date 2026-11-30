@@ -28,7 +28,7 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const router = useRouter();
   const [focusError, setFocusError] = useState(false);
-  const { live, visible, meetings, inMeeting, handoff, celebrate, announcement } = useOfficeLive(snapshot, {
+  const { live, visible, meetings, inMeeting, handoff, celebrate, announcement, workingTeamIds } = useOfficeLive(snapshot, {
     announce: t.announce,
     states,
   });
@@ -55,6 +55,7 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
 
   if (snapshot.agents.length === 0) return <p className="text-sm text-muted">{t.noAgents}</p>;
 
+  const workingNames = workingTeamIds.map((id) => snapshot.teams.find((tm) => tm.id === id)?.name).filter((n): n is string => Boolean(n));
   const sel = selected ? snapshot.agents.find((a) => a.id === selected) : undefined;
   const selTask = sel ? taskOf(sel.id) : undefined;
 
@@ -74,9 +75,7 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
             </button>
           ))}
         </div>
-        <span className="flex items-center gap-1.5 text-xs text-muted">
-          <span className="inline-block h-2 w-2 rounded-full bg-accent" aria-hidden /> {t.live}
-        </span>
+        <WorkingBadge names={workingNames} t={t} />
       </div>
 
       {view === "map" && <p className="text-xs text-muted">{t.enterHint}</p>}
@@ -84,7 +83,8 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
         {announcement}
       </p>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_18rem]">
+      <div className="grid gap-4 lg:grid-cols-[1fr_18rem] 2xl:grid-cols-[16rem_1fr_19rem]">
+        <DepartmentsPanel lang={lang} snapshot={snapshot} working={workingTeamIds} t={t} />
         {view === "map" ? (
           <div className="h-[70vh] min-h-96 overflow-hidden rounded-xl border border-border bg-surface">
             <OfficeMap
@@ -205,5 +205,95 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
         </aside>
       </div>
     </div>
+  );
+}
+
+/** "Trabajando: Equipo X, Equipo Y" con un punto que late; gris si no trabaja ninguno. */
+function WorkingBadge({ names, t }: { names: string[]; t: Dictionary["officeView"] }) {
+  const on = names.length > 0;
+  return (
+    <span
+      className={`flex max-w-[60%] items-center gap-2 rounded-full border px-3 py-1 text-xs ${
+        on ? "border-accent/40 bg-accent/10 text-foreground" : "border-border bg-surface text-muted"
+      }`}
+      title={on ? names.join(", ") : undefined}
+    >
+      <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
+        {on && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60 motion-reduce:animate-none" />}
+        <span className={`relative inline-flex h-2 w-2 rounded-full ${on ? "bg-accent" : "bg-muted"}`} />
+      </span>
+      <span className="truncate">{on ? t.working.replace("{teams}", names.join(", ")) : t.noneWorking}</span>
+    </span>
+  );
+}
+
+/**
+ * Columna izquierda (pantallas anchas): resumen de la oficina y cada departamento con sus equipos;
+ * marca los que están trabajando y lleva a la sala con un clic.
+ */
+function DepartmentsPanel({
+  lang,
+  snapshot,
+  working,
+  t,
+}: {
+  lang: Locale;
+  snapshot: OfficeSnapshot;
+  working: string[];
+  t: Dictionary["officeView"];
+}) {
+  const stats = [
+    { label: t.statAgents, value: snapshot.agents.length },
+    { label: t.statTeams, value: snapshot.teams.length },
+    { label: t.statActive, value: working.length },
+  ];
+  return (
+    <aside className="hidden flex-col gap-4 2xl:flex">
+      <dl className="grid grid-cols-3 gap-2">
+        {stats.map((s) => (
+          <div key={s.label} className="rounded-xl border border-border bg-surface p-3 text-center">
+            <dd className="text-2xl font-semibold tabular-nums">{s.value}</dd>
+            <dt className="text-[11px] leading-tight text-muted">{s.label}</dt>
+          </div>
+        ))}
+      </dl>
+      <nav aria-label={t.departments} className="flex flex-col gap-2">
+        <h2 className="text-xs font-medium uppercase tracking-wide text-muted">{t.departments}</h2>
+        {snapshot.departments.map((d) => {
+          const teams = snapshot.teams.filter((tm) => tm.departmentId === d.id);
+          const busy = teams.some((tm) => working.includes(tm.id));
+          return (
+            <Link
+              key={d.id}
+              href={`/${lang}/office/rooms/${d.id}`}
+              className="group flex flex-col gap-1.5 rounded-xl border border-border bg-surface p-3 text-sm transition-colors hover:border-accent"
+            >
+              <span className="flex items-center gap-2 font-medium">
+                <span className="inline-block h-3 w-3 shrink-0 rounded-sm border border-border" style={{ backgroundColor: d.color }} aria-hidden />
+                <span className="truncate">{d.name}</span>
+                {busy && <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden />}
+                <span className="ml-auto text-xs text-muted opacity-0 transition-opacity group-hover:opacity-100">{t.enterRoom} →</span>
+              </span>
+              <span className="text-xs text-muted">
+                {teams.length === 1 ? t.teamsOne : t.teamsCount.replace("{n}", String(teams.length))} ·{" "}
+                {d.agentIds.length === 1 ? t.agentsOne : t.agentsCount.replace("{n}", String(d.agentIds.length))}
+              </span>
+              {teams.length === 0 ? (
+                <span className="text-xs text-muted">{t.noTeamsYet}</span>
+              ) : (
+                <ul className="flex flex-col gap-0.5">
+                  {teams.map((tm) => (
+                    <li key={tm.id} className="flex items-center gap-1.5 text-xs">
+                      <span className={`h-1.5 w-1.5 rounded-full ${working.includes(tm.id) ? "bg-accent" : "bg-border"}`} aria-hidden />
+                      <span className="truncate">{tm.name}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Link>
+          );
+        })}
+      </nav>
+    </aside>
   );
 }

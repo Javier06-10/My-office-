@@ -26,7 +26,7 @@ export type OfficeSnapshot = {
   agents: OfficeAgent[];
   departments: { id: string; name: string; color: string; agentIds: string[] }[];
   /** Equipos y miembros (en orden): para juntar al equipo en reuniones. */
-  teams: { id: string; agentIds: string[] }[];
+  teams: { id: string; name: string; departmentId: string; agentIds: string[] }[];
   tasks: { id: string; title: string; teamId: string; status: string }[];
   live: LiveMap;
   lastEventId: number;
@@ -125,7 +125,12 @@ export async function officeSnapshot(organizationId: string): Promise<OfficeSnap
       screen: screenOf(a.id),
     })),
     departments: deps,
-    teams: teams.map((tm) => ({ id: tm.id, agentIds: members.filter((m) => m.teamId === tm.id).map((m) => m.agentId) })),
+    teams: teams.map((tm) => ({
+      id: tm.id,
+      name: tm.name,
+      departmentId: tm.departmentId,
+      agentIds: members.filter((m) => m.teamId === tm.id).map((m) => m.agentId),
+    })),
     tasks: activeTasks,
     live: reduceEvents(events.map(toEvent)),
     lastEventId: Number(max ?? 0),

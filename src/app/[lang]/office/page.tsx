@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { CreateMenu } from "@/components/create-menu";
 import { OfficeHeader } from "@/components/office-header";
 import type { Locale } from "@/i18n/config";
 import { getDictionary, getLocale } from "@/i18n/dictionaries";
@@ -18,7 +19,7 @@ export default async function OfficePage() {
   return (
     <>
       <OfficeHeader />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
+      <main className="mx-auto w-full max-w-[100rem] flex-1 px-6 py-8">
         <Suspense fallback={<p className="text-muted">{dict.common.loading}</p>}>
           <Office lang={lang} dict={dict} />
         </Suspense>
@@ -49,13 +50,14 @@ async function Office({ lang, dict }: { lang: Locale; dict: Dictionary }) {
           </p>
           <h1 className="text-3xl font-semibold tracking-tight">{dict.office.title}</h1>
         </div>
-        {manager && providers.length > 0 && (
-          <Link
-            href={`/${lang}/office/agents/new`}
-            className="rounded-md bg-accent px-4 py-2 font-medium text-accent-foreground"
-          >
-            {dict.office.newAgent}
-          </Link>
+        {manager && (
+          <CreateMenu
+            label={dict.office.create}
+            options={[
+              { href: `/${lang}/office/teams#new-team`, label: dict.office.createTeam, hint: dict.office.createTeamHint, icon: "👥" },
+              { href: `/${lang}/office/teams#new-department`, label: dict.office.createDepartment, hint: dict.office.createDepartmentHint, icon: "🏢" },
+            ]}
+          />
         )}
       </div>
 

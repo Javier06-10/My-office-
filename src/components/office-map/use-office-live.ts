@@ -29,6 +29,10 @@ export function useOfficeLive(
     }
     return m;
   });
+  // Equipo de cada tarea: las activas al abrir y las que llegan por eventos (task.status trae teamId).
+  const [taskTeams, setTaskTeams] = useState<Record<string, string>>(() =>
+    Object.fromEntries(snapshot.tasks.map((tk) => [tk.id, tk.teamId])),
+  );
   const liveRef = useRef(live);
   const onEventRef = useRef(opts.onEvent);
   const lastAnnounced = useRef(0);
@@ -50,6 +54,8 @@ export function useOfficeLive(
       const e = JSON.parse(msg.data) as OfficeEvent;
       setLive((prev) => applyEvent(prev, e));
       setMeetingMap((prev) => applyMeetingEvent(prev, e, Date.now()));
+      const evTeam = e.type === "task.status" ? (e.payload as { teamId?: string }).teamId : undefined;
+      if (evTeam) setTaskTeams((prev) => (prev[e.taskId] === evTeam ? prev : { ...prev, [e.taskId]: evTeam }));
       setEvents((prev) => (prev.some((p) => p.id === e.id) ? prev : [...prev.slice(-59), e]));
       if (e.type === "task.status" && (e.payload as { status: string }).status === "completed") {
         const ids = Object.entries(liveRef.current)
@@ -97,5 +103,19 @@ export function useOfficeLive(
   );
   const inMeeting = (id: string) => meetings.some((m) => m.agentIds.includes(id));
 
-  return { live, visible, meetings, inMeeting, handoff, celebrate, announcement, events, now };
+  // Equipos trabajando ahora: los que tienen un agente con algo entre manos o están reunidos.
+  const workingTeamIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const m of activeMeetings(meetingMap, now)) ids.add(m.teamId);
+    for (const a of snapshot.agents) {
+      const st = visible[a.id];
+      const taskId = live[a.id]?.taskId;
+      if (taskId && taskTeams[taskId] && (st === "thinking" || st === "using_tool" || st === "waiting_approval" || st === "handing_off")) {
+        ids.add(taskTeams[taskId]);
+      }
+    }
+    return [...ids];
+  }, [meetingMap, now, snapshot.agents, visible, live, taskTeams]);
+
+  return { live, visible, meetings, inMeeting, handoff, celebrate, announcement, events, now, workingTeamIds };
 }

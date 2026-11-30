@@ -22,9 +22,9 @@ export function StatusLine({ state, t }: { state: FormState; t: Dictionary["team
   );
 }
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
+function Card({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
+    <div id={id} className="flex scroll-mt-6 flex-col gap-3 rounded-xl border border-border bg-surface p-5 target:border-accent target:ring-2 target:ring-accent/30">
       <h2 className="font-medium">{title}</h2>
       {children}
     </div>
@@ -34,7 +34,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 export function DepartmentForm({ lang, t }: { lang: Locale; t: Dictionary["teams"] }) {
   const [state, action, pending] = useActionState(createDepartmentAction, initial);
   return (
-    <Card title={t.newDepartment}>
+    <Card title={t.newDepartment} id="new-department">
       <form action={action} className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <input type="hidden" name="lang" value={lang} />
         <label className="flex flex-1 flex-col gap-1 text-sm">
@@ -63,7 +63,7 @@ export function TeamForm({
 }) {
   const [state, action, pending] = useActionState(createTeamAction, initial);
   return (
-    <Card title={t.newTeam}>
+    <Card title={t.newTeam} id="new-team">
       <form action={action} className="flex flex-col gap-3">
         <input type="hidden" name="lang" value={lang} />
         <div className="grid gap-3 sm:grid-cols-2">

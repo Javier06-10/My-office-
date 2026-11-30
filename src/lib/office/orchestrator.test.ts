@@ -159,6 +159,32 @@ describe("orquestador de tareas", { timeout: 20_000 }, () => {
     ).rejects.toThrow();
   });
 
+  it("los agentes toman el área del equipo y se pueden añadir los que ya existen", async () => {
+    const { eq } = await import("drizzle-orm");
+    const depId = await m.teams.createDepartment(ORG, "Marketing");
+    const teamId = await m.teams.createTeam(ORG, { departmentId: depId, roomName: "", category: "marketing", name: "Mkt", description: "" });
+    const id = await m.teams.createTeamMember(ORG, "u1", teamId, {
+      name: "Copywriter",
+      role: "Redacción",
+      provider: "demo",
+      model: "eco",
+      systemPrompt: "",
+      expertise: "Escribe textos persuasivos.",
+    });
+    const [created] = await m.db.select().from(m.schema.agent).where(eq(m.schema.agent.id, id));
+    expect(created.category).toBe("marketing");
+    expect(created.systemPrompt).toContain("Escribe textos persuasivos.");
+
+    // Un agente existente sin área se une y toma la del equipo; añadirlo dos veces no lo duplica.
+    await m.teams.addExistingTeamMember(ORG, teamId, "ag-dev", "SEO");
+    await m.teams.addExistingTeamMember(ORG, teamId, "ag-dev", "SEO");
+    const members = await m.teams.teamMembers(ORG, teamId);
+    expect(members.map((x) => x.agentId)).toEqual([id, "ag-dev"]);
+    const [dev] = await m.db.select().from(m.schema.agent).where(eq(m.schema.agent.id, "ag-dev"));
+    expect(dev.category).toBe("marketing");
+    await expect(m.teams.addExistingTeamMember("otra-org", teamId, "ag-dev", "")).rejects.toThrow();
+  });
+
   it("modo autónomo: el plan se aprueba solo y la tarea llega al final sin intervención", async () => {
     const teamId = await newTeam();
     const { eq } = await import("drizzle-orm");

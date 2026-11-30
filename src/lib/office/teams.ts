@@ -200,7 +200,7 @@ export async function createTeamMember(
   organizationId: string,
   userId: string,
   teamId: string,
-  input: { name: string; role: string; provider: string; model: string; systemPrompt: string },
+  input: { name: string; role: string; provider: string; model: string; systemPrompt: string; expertise?: string },
 ) {
   const t = await getTeam(organizationId, teamId);
   if (!t) throw new Error("Equipo no válido");
@@ -208,6 +208,7 @@ export async function createTeamMember(
     input.systemPrompt ||
     [
       `Eres ${input.role || input.name} en el equipo «${t.name}». Respondes en el idioma del encargo y eres concreto.`,
+      ...(input.expertise ? [input.expertise] : []),
       t.workspace
         ? "Trabajas en el espacio de trabajo del equipo con la herramienta bash: lee lo que hicieron tus compañeros antes de actuar."
         : "Lee el trabajo de tus compañeros antes de hacer tu parte.",
@@ -220,6 +221,8 @@ export async function createTeamMember(
     systemPrompt: prompt,
     temperature: null,
   });
+  // El agente nace del área del equipo: así aparece como "de esta área" en otros equipos de la misma categoría.
+  await db.update(agent).set({ category: t.category }).where(eq(agent.id, agentId));
   const current = await teamMembers(organizationId, teamId);
   await setTeamMembers(
     organizationId,
@@ -228,4 +231,25 @@ export async function createTeamMember(
     t.leadAgentId,
   );
   return agentId;
+}
+
+/** Añade un agente que ya existe al final del equipo. Si no tenía área, toma la del equipo. */
+export async function addExistingTeamMember(organizationId: string, teamId: string, agentId: string, role: string) {
+  const t = await getTeam(organizationId, teamId);
+  if (!t) throw new Error("Equipo no válido");
+  const [a] = await db
+    .select({ id: agent.id, category: agent.category })
+    .from(agent)
+    .where(and(eq(agent.organizationId, organizationId), eq(agent.id, agentId)))
+    .limit(1);
+  if (!a) throw new Error("Agente no válido");
+  const current = await teamMembers(organizationId, teamId);
+  if (current.some((m) => m.agentId === agentId)) return;
+  if (!a.category) await db.update(agent).set({ category: t.category }).where(eq(agent.id, agentId));
+  await setTeamMembers(
+    organizationId,
+    teamId,
+    [...current.map((m) => ({ agentId: m.agentId, role: m.role })), { agentId, role }],
+    t.leadAgentId,
+  );
 }

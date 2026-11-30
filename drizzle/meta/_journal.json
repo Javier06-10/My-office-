@@ -71,6 +71,13 @@
       "when": 1796054969450,
       "tag": "0009_categoria_equipo",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796057588329,
+      "tag": "0010_area_agente",
+      "breakpoints": true
     }
   ]
 }

@@ -79,6 +79,8 @@ export const agent = pgTable(
     appearance: jsonb("appearance"),
     /** Modo enfoque: en la oficina visual no se levanta ni le interrumpen. */
     focus: boolean("focus").notNull().default(false),
+    /** Área del agente (la categoría de equipo para la que se creó: marketing, multimedia…), o null. */
+    category: text("category"),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     ...timestamps,
   },

@@ -11,6 +11,7 @@ import { approvePlan, cancelTask, createTask, resolveStepApprovals } from "@/lib
 import {
   createDepartment,
   createTeam,
+  addExistingTeamMember,
   createTeamMember,
   deleteTeam,
   getTeam,
@@ -303,6 +304,7 @@ export async function createTeamMemberAction(_p: NewMemberState, fd: FormData): 
       provider: z.string(),
       model: z.string().trim(),
       systemPrompt: z.string().trim().max(20_000),
+      expertise: z.string().trim().max(500),
     })
     .safeParse({
       lang: fd.get("lang"),
@@ -312,6 +314,7 @@ export async function createTeamMemberAction(_p: NewMemberState, fd: FormData): 
       provider: fd.get("provider"),
       model: fd.get("model"),
       systemPrompt: fd.get("systemPrompt") ?? "",
+      expertise: fd.get("expertise") ?? "",
     });
   if (!parsed.success || !isProvider(parsed.data.provider) || !isValidModelId(parsed.data.model)) return { status: "error" };
   const ctx = await managerCtx();
@@ -325,6 +328,23 @@ export async function createTeamMemberAction(_p: NewMemberState, fd: FormData): 
   }
   revalidatePath(`/${parsed.data.lang}/office`, "layout");
   return { status: "saved" };
+}
+
+/** Añade al equipo un agente que ya existe (dueño/admin). */
+export async function addExistingMemberAction(data: { lang: string; teamId: string; agentId: string; role: string }): Promise<boolean> {
+  const parsed = z
+    .object({ lang, teamId: uuid, agentId: z.string().min(1).max(100), role: z.string().trim().max(60) })
+    .safeParse(data);
+  if (!parsed.success) return false;
+  const ctx = await managerCtx();
+  if (!ctx) return false;
+  try {
+    await addExistingTeamMember(ctx.organizationId, parsed.data.teamId, parsed.data.agentId, parsed.data.role);
+  } catch {
+    return false;
+  }
+  revalidatePath(`/${parsed.data.lang}/office`, "layout");
+  return true;
 }
 
 /** Modo autónomo de un equipo (dueño/admin). Las herramientas solo se autoaprueban si se pide expresamente. */

@@ -17,6 +17,7 @@ import { isTeamCategory, TEAM_CATEGORIES } from "@/lib/office/categories";
 import { TaskForm } from "../forms";
 import { MembersForm } from "./members-form";
 import { NewMemberForm } from "./new-member-form";
+import { SuggestedAgents } from "./suggested-agents";
 import { availableProviders } from "@/lib/providers";
 import { TeamCodeForm } from "../code-forms";
 import { sandboxKind } from "@/lib/workspace";
@@ -51,13 +52,24 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
   const t = dict.teams;
 
   const memberIds = members.map((m) => m.agentId);
-  // Miembros primero (en su orden) y luego el resto de agentes.
+  const category = isTeamCategory(team.category) ? team.category : "other";
+  const area = dict.teamCategories[category];
+  const areaOf = new Map(agents.map((a) => [a.id, a.category]));
+  const others = agents.filter((a) => !memberIds.includes(a.id));
+  // Miembros primero (en su orden), luego los agentes de esta área y al final el resto.
   const rows = [
-    ...members.map((m) => ({ agentId: m.agentId, name: m.name, member: true, role: m.role, provider: m.provider, model: m.model })),
-    ...agents
-      .filter((a) => !memberIds.includes(a.id))
-      .map((a) => ({ agentId: a.id, name: a.name, member: false, role: "", provider: a.provider, model: a.model })),
+    ...members.map((m) => ({ agentId: m.agentId, name: m.name, member: true, role: m.role, provider: m.provider, model: m.model, sameArea: areaOf.get(m.agentId) === category })),
+    ...[...others.filter((a) => a.category === category), ...others.filter((a) => a.category !== category)].map((a) => ({
+      agentId: a.id,
+      name: a.name,
+      member: false,
+      role: "",
+      provider: a.provider,
+      model: a.model,
+      sameArea: a.category === category,
+    })),
   ].map((r) => ({ ...r, detail: `${PROVIDER_LABELS[r.provider as ProviderId] ?? r.provider} · ${r.model}` }));
+  const sameAreaAvailable = others.filter((a) => a.category === category).map((a) => ({ id: a.id, name: a.name, role: a.description }));
 
   return (
     <div className="flex flex-col gap-6">
@@ -134,7 +146,18 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
         </div>
         {manager ? (
           <div className="flex flex-col gap-6">
-            <MembersForm lang={lang} teamId={team.id} rows={rows} leadAgentId={team.leadAgentId} t={t} />
+            <SuggestedAgents
+              lang={lang}
+              teamId={team.id}
+              area={area}
+              catalog={dict.categoryAgents[category]}
+              existing={sameAreaAvailable}
+              memberNames={members.map((m) => m.name)}
+              providers={providers}
+              t={dict.suggested}
+              tm={dict.newMember}
+            />
+            <MembersForm lang={lang} teamId={team.id} rows={rows} leadAgentId={team.leadAgentId} t={t} ts={dict.suggested} />
             {providers.length > 0 && <NewMemberForm lang={lang} teamId={team.id} providers={providers} t={dict.newMember} />}
             <TeamCodeForm
               lang={lang}

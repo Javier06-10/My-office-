@@ -1,5 +1,6 @@
 "use client";
 
+import { Building2, Users } from "lucide-react";
 import { useActionState, type ReactNode } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
@@ -22,10 +23,13 @@ export function StatusLine({ state, t }: { state: FormState; t: Dictionary["team
   );
 }
 
-function Card({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
+function Card({ title, children, id, icon }: { title: string; children: ReactNode; id?: string; icon?: ReactNode }) {
   return (
-    <div id={id} className="flex scroll-mt-6 flex-col gap-3 rounded-xl border border-border bg-surface p-5 target:border-accent target:ring-2 target:ring-accent/30">
-      <h2 className="font-medium">{title}</h2>
+    <div id={id} className="flex scroll-mt-6 flex-col gap-3 rounded-2xl border border-border bg-surface p-5 target:border-accent target:ring-2 target:ring-accent/30">
+      <h2 className="flex items-center gap-2 font-medium">
+        {icon && <span className="flex h-7 w-7 items-center justify-center rounded-md bg-background text-accent">{icon}</span>}
+        {title}
+      </h2>
       {children}
     </div>
   );
@@ -34,7 +38,7 @@ function Card({ title, children, id }: { title: string; children: ReactNode; id?
 export function DepartmentForm({ lang, t }: { lang: Locale; t: Dictionary["teams"] }) {
   const [state, action, pending] = useActionState(createDepartmentAction, initial);
   return (
-    <Card title={t.newDepartment} id="new-department">
+    <Card title={t.newDepartment} id="new-department" icon={<Building2 aria-hidden className="h-4 w-4" />}>
       <form action={action} className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <input type="hidden" name="lang" value={lang} />
         <label className="flex flex-1 flex-col gap-1 text-sm">
@@ -63,7 +67,7 @@ export function TeamForm({
 }) {
   const [state, action, pending] = useActionState(createTeamAction, initial);
   return (
-    <Card title={t.newTeam} id="new-team">
+    <Card title={t.newTeam} id="new-team" icon={<Users aria-hidden className="h-4 w-4" />}>
       <form action={action} className="flex flex-col gap-3">
         <input type="hidden" name="lang" value={lang} />
         <div className="grid gap-3 sm:grid-cols-2">

@@ -1,5 +1,6 @@
 "use client";
 
+import { Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import type { Locale } from "@/i18n/config";
@@ -25,8 +26,13 @@ export function ProgrammingTemplateForm({
   const [provider, setProvider] = useState<ProviderId>(first);
   const [model, setModel] = useState(DEFAULT_MODEL[first]);
   return (
-    <form action={action} className="flex flex-col gap-3 rounded-xl border border-accent bg-surface p-5">
-      <h2 className="font-medium">{t.title}</h2>
+    <form action={action} className="flex flex-col gap-3 rounded-2xl border border-accent/40 bg-surface p-5">
+      <h2 className="flex items-center gap-2 font-medium">
+        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#e0e7ff] text-[#3730a3]">
+          <Sparkles aria-hidden className="h-4 w-4" />
+        </span>
+        {t.title}
+      </h2>
       <p className="text-xs text-muted">{t.subtitle}</p>
       <input type="hidden" name="lang" value={lang} />
       <div className="grid gap-3 sm:grid-cols-2">

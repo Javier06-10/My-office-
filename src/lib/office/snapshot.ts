@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, desc, eq, gt, gte, inArray, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { agent, department, officeEvent, task, team, teamMember } from "@/db/schema";
+import { agent, agentMcpServer, agentSkill, department, mcpServer, officeEvent, skill, task, team, teamMember } from "@/db/schema";
 import { resolveAppearance, resolveRoomColor, type Appearance } from "./appearance";
 import { agentScreen, type ScreenKind } from "./categories";
 import type { OfficeEvent } from "./events";
@@ -18,15 +18,20 @@ export type OfficeAgent = {
   roles: string[];
   /** Modo enfoque: no se levanta ni le interrumpen. */
   focus: boolean;
-  /** Pertenece a un equipo de código (su pantalla muestra código al trabajar). */
+  /** Qué muestra su monitor al trabajar (según la categoría de sus equipos). */
   screen: ScreenKind;
+  /** Skills y servidores MCP que tiene activos (nombres). */
+  skills: string[];
+  mcps: string[];
+  /** Sus últimos eventos (más reciente primero) para el registro del panel. */
+  recent: OfficeEvent[];
 };
 
 export type OfficeSnapshot = {
   agents: OfficeAgent[];
   departments: { id: string; name: string; color: string; agentIds: string[] }[];
   /** Equipos y miembros (en orden): para juntar al equipo en reuniones. */
-  teams: { id: string; name: string; departmentId: string; agentIds: string[] }[];
+  teams: { id: string; name: string; departmentId: string; agentIds: string[]; repo: string | null; branch: string | null }[];
   tasks: { id: string; title: string; teamId: string; status: string }[];
   live: LiveMap;
   lastEventId: number;
@@ -108,6 +113,40 @@ export async function officeSnapshot(organizationId: string): Promise<OfficeSnap
     )
     .orderBy(asc(officeEvent.id))
     .limit(2000);
+
+  // Para el panel del agente: skills, MCP y su actividad reciente (aunque sea de hace horas).
+  const [skillRows, mcpRows, recentRows] = await Promise.all([
+    db
+      .select({ agentId: agentSkill.agentId, name: skill.name })
+      .from(agentSkill)
+      .innerJoin(skill, eq(skill.id, agentSkill.skillId))
+      .where(eq(skill.organizationId, organizationId))
+      .orderBy(asc(skill.name)),
+    db
+      .select({ agentId: agentMcpServer.agentId, name: mcpServer.name })
+      .from(agentMcpServer)
+      .innerJoin(mcpServer, eq(mcpServer.id, agentMcpServer.mcpServerId))
+      .where(eq(mcpServer.organizationId, organizationId))
+      .orderBy(asc(mcpServer.name)),
+    db
+      .select()
+      .from(officeEvent)
+      .where(
+        and(
+          eq(officeEvent.organizationId, organizationId),
+          isNotNull(officeEvent.agentId),
+          inArray(officeEvent.type, ["step.output", "tool.called", "handoff", "agent.state"]),
+        ),
+      )
+      .orderBy(desc(officeEvent.id))
+      .limit(400),
+  ]);
+  const recentByAgent = new Map<string, OfficeEvent[]>();
+  for (const r of recentRows) {
+    const list = recentByAgent.get(r.agentId!) ?? [];
+    if (list.length < 6) list.push(toEvent(r));
+    recentByAgent.set(r.agentId!, list);
+  }
   const [{ max }] = await db
     .select({ max: sql<number | null>`max(${officeEvent.id})` })
     .from(officeEvent)
@@ -123,6 +162,9 @@ export async function officeSnapshot(organizationId: string): Promise<OfficeSnap
       roles: rolesByAgent.get(a.id) ?? [],
       focus: a.focus,
       screen: screenOf(a.id),
+      skills: skillRows.filter((r) => r.agentId === a.id).map((r) => r.name),
+      mcps: mcpRows.filter((r) => r.agentId === a.id).map((r) => r.name),
+      recent: recentByAgent.get(a.id) ?? [],
     })),
     departments: deps,
     teams: teams.map((tm) => ({
@@ -130,6 +172,8 @@ export async function officeSnapshot(organizationId: string): Promise<OfficeSnap
       name: tm.name,
       departmentId: tm.departmentId,
       agentIds: members.filter((m) => m.teamId === tm.id).map((m) => m.agentId),
+      repo: tm.repoFullName,
+      branch: tm.repoFullName ? tm.baseBranch : null,
     })),
     tasks: activeTasks,
     live: reduceEvents(events.map(toEvent)),

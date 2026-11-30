@@ -4,12 +4,13 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { setFocusAction } from "@/app/[lang]/office/actions";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { computeLayout } from "@/lib/office/layout";
 import type { OfficeSnapshot } from "@/lib/office/snapshot";
 import { COMMON_ROOM_ID } from "@/lib/office/layout";
+import { AgentPanel } from "./agent-panel";
 import { OfficeMap } from "./office-map";
 import { useOfficeLive } from "./use-office-live";
 
@@ -18,20 +19,31 @@ type Props = {
   snapshot: OfficeSnapshot;
   t: Dictionary["officeView"];
   states: Dictionary["task"]["agentState"];
+  taskEvents: Dictionary["task"]["events"];
 };
 
 /**
  * Oficina visual: plano animado (PixiJS) + panel del agente seleccionado + vista de lista equivalente
  * (teclado y lectores de pantalla). Se mantiene viva con los eventos de /api/office/events.
  */
-export function OfficeView({ lang, snapshot, t, states }: Props) {
+export function OfficeView({ lang, snapshot, t, states, taskEvents }: Props) {
   const [view, setView] = useState<"map" | "list">("map");
   const [selected, setSelected] = useState<string | null>(null);
   const router = useRouter();
   const [focusError, setFocusError] = useState(false);
-  const { live, visible, meetings, inMeeting, handoff, celebrate, announcement, workingTeamIds } = useOfficeLive(snapshot, {
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { live, visible, meetings, inMeeting, handoff, celebrate, announcement, workingTeamIds, events, now } = useOfficeLive(snapshot, {
     announce: t.announce,
     states,
+    // Una tarea nueva o terminada: refresca los datos (títulos de tarea, registro) agrupando ráfagas.
+    onEvent: (e) => {
+      if (e.type === "task.status" && !refreshTimer.current) {
+        refreshTimer.current = setTimeout(() => {
+          refreshTimer.current = null;
+          router.refresh();
+        }, 800);
+      }
+    },
   });
 
   const layout = useMemo(
@@ -58,7 +70,6 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
 
   const workingNames = workingTeamIds.map((id) => snapshot.teams.find((tm) => tm.id === id)?.name).filter((n): n is string => Boolean(n));
   const sel = selected ? snapshot.agents.find((a) => a.id === selected) : undefined;
-  const selTask = sel ? taskOf(sel.id) : undefined;
 
   return (
     <div className="flex flex-col gap-3">
@@ -84,7 +95,7 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
         {announcement}
       </p>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_18rem] 2xl:grid-cols-[16rem_1fr_19rem]">
+      <div className="grid gap-4 lg:grid-cols-[1fr_20rem] 2xl:grid-cols-[16rem_1fr_22rem]">
         <DepartmentsPanel lang={lang} snapshot={snapshot} working={workingTeamIds} t={t} />
         {view === "map" ? (
           <div className="h-[70vh] min-h-96 overflow-hidden rounded-xl border border-border bg-surface">
@@ -133,73 +144,29 @@ export function OfficeView({ lang, snapshot, t, states }: Props) {
           </div>
         )}
 
-        <aside className="rounded-xl border border-border bg-surface p-4 text-sm" aria-live="polite">
+        <aside className="self-start rounded-xl border border-border bg-surface p-4 text-sm shadow-sm" aria-live="polite">
           {sel ? (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-lg font-semibold">{sel.name}</h2>
-                  <p className="text-xs text-muted">{roomOf(sel.id)}</p>
-                </div>
-                <button onClick={() => setSelected(null)} className="text-xs text-muted hover:text-foreground">
-                  {t.close}
-                </button>
-              </div>
-              <p>
-                <span className="text-muted">{t.state}: </span>
-                {inMeeting(sel.id) ? t.inMeeting : states[visible[sel.id]]}
-                {live[sel.id]?.detail && <span className="text-muted"> ({live[sel.id]?.detail})</span>}
-              </p>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-background p-2">
-                <span className="text-xs">
-                  <span className="font-medium">{t.focus}:</span> {sel.focus ? t.focusOn : t.focusOff}
-                </span>
-                <button
-                  onClick={async () => {
-                    setFocusError(false);
-                    const ok = await setFocusAction({ lang, agentId: sel.id, focus: !sel.focus });
-                    if (ok) router.refresh();
-                    else setFocusError(true);
-                  }}
-                  className="rounded-md border border-border px-2 py-1 text-xs"
-                >
-                  {sel.focus ? t.focusDisable : t.focusEnable}
-                </button>
-                {focusError && (
-                  <p role="alert" className="w-full text-xs text-danger">
-                    {t.focusError}
-                  </p>
-                )}
-              </div>
-              {sel.roles.length > 0 && (
-                <p>
-                  <span className="text-muted">{t.roles}: </span>
-                  {sel.roles.join(", ")}
-                </p>
-              )}
-              <p className="text-xs text-muted">
-                {t.model}: {sel.provider} · {sel.model}
-              </p>
-              {live[sel.id]?.preview && (
-                <div>
-                  <p className="text-xs text-muted">{t.lastOutput}</p>
-                  <p className="mt-1 rounded-md bg-background p-2 text-xs">{live[sel.id]?.preview}</p>
-                </div>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <Link href={`/${lang}/office/agents/${sel.id}`} className="rounded-md border border-border px-3 py-1.5">
-                  {t.openChat}
-                </Link>
-                {selTask && (
-                  <Link
-                    href={`/${lang}/office/teams/${selTask.teamId}/tasks/${selTask.id}`}
-                    className="rounded-md bg-accent px-3 py-1.5 text-accent-foreground"
-                  >
-                    {t.openTask}
-                  </Link>
-                )}
-              </div>
-            </div>
+            <AgentPanel
+              lang={lang}
+              agent={sel}
+              snapshot={snapshot}
+              live={live}
+              state={visible[sel.id]}
+              inMeeting={inMeeting(sel.id)}
+              events={events}
+              now={now}
+              t={t}
+              states={states}
+              taskEvents={taskEvents}
+              onClose={() => setSelected(null)}
+              focusError={focusError}
+              onToggleFocus={async () => {
+                setFocusError(false);
+                const ok = await setFocusAction({ lang, agentId: sel.id, focus: !sel.focus });
+                if (ok) router.refresh();
+                else setFocusError(true);
+              }}
+            />
           ) : (
             <p className="text-muted">{t.selectHint}</p>
           )}

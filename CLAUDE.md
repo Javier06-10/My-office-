@@ -110,3 +110,6 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
   El plano solo se reconstruye si cambia `sceneKey` (refrescos con datos iguales no parpadean).
 - Modo autónomo (`team.autonomous`): plan aprobado solo y PR automático. `team.autoApproveTools` (aparte,
   con aviso) aprueba también herramientas MCP; `bash` del sandbox nunca pide permiso.
+- **No correr `next build` con `npm run dev` abierto**: el build escribe en `.next/` (incl. `standalone`) y el
+  dev lo vigila → recompila y recarga las páginas en bucle. Tras un build, reiniciar el dev (y borrar `.next/dev`
+  si Tailwind no recoge clases nuevas, p. ej. variantes `2xl:` que no aparecen en el CSS).

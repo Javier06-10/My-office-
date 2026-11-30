@@ -68,7 +68,7 @@ export function OfficeMap({
   const agentsRef = useRef(agents);
   const onRoomSelectRef = useRef(onRoomSelect);
   // La escena solo se reconstruye si cambia de verdad lo que se dibuja (no por un refresco con datos iguales).
-  const sceneKey = JSON.stringify({ d: layout.desks, r: layout.rooms, a: agents.map((x) => [x.id, x.name, x.appearance, x.focus, x.coder]) });
+  const sceneKey = JSON.stringify({ d: layout.desks, r: layout.rooms, a: agents.map((x) => [x.id, x.name, x.appearance, x.focus, x.screen]) });
   useEffect(() => {
     layoutRef.current = layout;
     agentsRef.current = agents;

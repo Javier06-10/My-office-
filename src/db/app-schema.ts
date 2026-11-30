@@ -237,6 +237,8 @@ export const team = pgTable(
       .references(() => department.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    /** A qué se dedica: programming, marketing, multimedia… (ver `lib/office/categories.ts`). */
+    category: text("category").notNull().default("other"),
     leadAgentId: text("lead_agent_id").references(() => agent.id, { onDelete: "set null" }),
     /** Equipo con espacio de trabajo de código (sandbox + herramienta bash). */
     workspace: boolean("workspace").notNull().default(false),

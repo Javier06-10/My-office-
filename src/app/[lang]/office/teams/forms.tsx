@@ -3,6 +3,7 @@
 import { useActionState, type ReactNode } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
+import { TEAM_CATEGORIES } from "@/lib/office/categories";
 import { createDepartmentAction, createTaskAction, createTeamAction, type FormState } from "./actions";
 
 const initial: FormState = { status: "idle" };
@@ -52,47 +53,60 @@ export function DepartmentForm({ lang, t }: { lang: Locale; t: Dictionary["teams
 export function TeamForm({
   lang,
   t,
+  categories,
   departments,
 }: {
   lang: Locale;
   t: Dictionary["teams"];
+  categories: Dictionary["teamCategories"];
   departments: { id: string; name: string }[];
 }) {
   const [state, action, pending] = useActionState(createTeamAction, initial);
   return (
     <Card title={t.newTeam}>
-      {departments.length === 0 ? (
-        <p className="text-sm text-muted">{t.noDepartments}</p>
-      ) : (
-        <form action={action} className="flex flex-col gap-3">
-          <input type="hidden" name="lang" value={lang} />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 text-sm">
-              {t.department}
-              <select name="departmentId" className={field}>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              {t.teamName}
-              <input name="name" required maxLength={60} className={field} />
-            </label>
-          </div>
+      <form action={action} className="flex flex-col gap-3">
+        <input type="hidden" name="lang" value={lang} />
+        <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-sm">
-            {t.teamDescription}
-            <input name="description" maxLength={300} className={field} />
+            {t.teamName}
+            <input name="name" required maxLength={60} className={field} />
           </label>
-          <div>
-            <button type="submit" disabled={pending} className={primaryButton}>
-              {t.createTeam}
-            </button>
-          </div>
-        </form>
-      )}
+          <label className="flex flex-col gap-1 text-sm">
+            {t.category}
+            <select name="category" required defaultValue="" className={field}>
+              <option value="" disabled>
+                {t.categoryPick}
+              </option>
+              {TEAM_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {categories[c]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <p className="-mt-1 text-xs text-muted">{t.categoryHint}</p>
+        <label className="flex flex-col gap-1 text-sm">
+          {t.room}
+          <select name="departmentId" defaultValue="auto" className={field}>
+            <option value="auto">{t.roomAuto}</option>
+            {departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          {t.teamDescription}
+          <input name="description" maxLength={300} className={field} />
+        </label>
+        <div>
+          <button type="submit" disabled={pending} className={primaryButton}>
+            {t.createTeam}
+          </button>
+        </div>
+      </form>
       <StatusLine state={state} t={t} />
     </Card>
   );

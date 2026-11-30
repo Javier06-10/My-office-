@@ -95,6 +95,7 @@ export async function createProgrammingDepartment(
     organizationId,
     departmentId,
     name: opts.teamName,
+    category: "programming",
     description: "Planifica, implementa, revisa y prueba cambios en un repositorio, y propone un pull request.",
     workspace: true,
   });

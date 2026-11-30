@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gt, gte, inArray, notInArray, or, sql } from "drizz
 import { db } from "@/db";
 import { agent, department, officeEvent, task, team, teamMember } from "@/db/schema";
 import { resolveAppearance, resolveRoomColor, type Appearance } from "./appearance";
+import { agentScreen, type ScreenKind } from "./categories";
 import type { OfficeEvent } from "./events";
 import { reduceEvents, type LiveMap } from "./live-state";
 
@@ -18,7 +19,7 @@ export type OfficeAgent = {
   /** Modo enfoque: no se levanta ni le interrumpen. */
   focus: boolean;
   /** Pertenece a un equipo de código (su pantalla muestra código al trabajar). */
-  coder: boolean;
+  screen: ScreenKind;
 };
 
 export type OfficeSnapshot = {
@@ -71,9 +72,9 @@ export async function officeSnapshot(organizationId: string): Promise<OfficeSnap
       .orderBy(asc(teamMember.position)),
   ]);
 
-  const coders = new Set(
-    members.filter((m) => teams.find((tm) => tm.id === m.teamId)?.workspace).map((m) => m.agentId),
-  );
+  // Qué se ve en el monitor de cada agente: sale de la categoría de sus equipos (ver categories.ts).
+  const screenOf = (agentId: string) =>
+    agentScreen(teams.filter((tm) => members.some((m) => m.agentId === agentId && m.teamId === tm.id)));
   const rolesByAgent = new Map<string, string[]>();
   for (const m of members) if (m.role) rolesByAgent.set(m.agentId, [...(rolesByAgent.get(m.agentId) ?? []), m.role]);
 
@@ -121,7 +122,7 @@ export async function officeSnapshot(organizationId: string): Promise<OfficeSnap
       appearance: resolveAppearance(a.id, a.appearance),
       roles: rolesByAgent.get(a.id) ?? [],
       focus: a.focus,
-      coder: coders.has(a.id),
+      screen: screenOf(a.id),
     })),
     departments: deps,
     teams: teams.map((tm) => ({ id: tm.id, agentIds: members.filter((m) => m.teamId === tm.id).map((m) => m.agentId) })),

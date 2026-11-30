@@ -12,6 +12,7 @@ import { DepartmentForm, TeamForm } from "./forms";
 import { ProgrammingTemplateForm } from "./code-forms";
 import { availableProviders } from "@/lib/providers";
 import { resolveRoomColor } from "@/lib/office/appearance";
+import { isTeamCategory } from "@/lib/office/categories";
 
 export default async function TeamsPage() {
   const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
@@ -92,7 +93,12 @@ async function Teams({ lang, t, dict }: { lang: Locale; t: Dictionary["teams"]; 
                       href={`/${lang}/office/teams/${tm.id}`}
                       className="flex h-full flex-col gap-1 rounded-xl border border-border bg-surface p-4 hover:border-accent"
                     >
-                      <span className="font-medium">{tm.name}</span>
+                      <span className="flex items-center justify-between gap-2 font-medium">
+                        {tm.name}
+                        <span className="rounded-full bg-background px-2 py-0.5 text-[11px] font-normal text-muted">
+                          {dict.teamCategories[isTeamCategory(tm.category) ? tm.category : "other"]}
+                        </span>
+                      </span>
                       {tm.description && <span className="text-sm text-muted">{tm.description}</span>}
                     </Link>
                   </li>
@@ -105,7 +111,7 @@ async function Teams({ lang, t, dict }: { lang: Locale; t: Dictionary["teams"]; 
       {manager && providers.length > 0 && <ProgrammingTemplateForm lang={lang} providers={providers} t={dict.template} />}
       {manager ? (
         <div className="grid gap-4 lg:grid-cols-2">
-          <TeamForm lang={lang} t={t} departments={departments.map((d) => ({ id: d.id, name: d.name }))} />
+          <TeamForm lang={lang} t={t} categories={dict.teamCategories} departments={departments.map((d) => ({ id: d.id, name: d.name }))} />
           <DepartmentForm lang={lang} t={t} />
         </div>
       ) : (

@@ -12,7 +12,8 @@ import { getTeam, listTasks, teamMembers } from "@/lib/office/teams";
 import { canManage } from "@/lib/org-context";
 import { PROVIDER_LABELS, type ProviderId } from "@/lib/providers/catalog";
 import { requireOrg } from "@/lib/session";
-import { deleteTeamAction } from "../actions";
+import { deleteTeamAction, setTeamCategoryAction } from "../actions";
+import { isTeamCategory, TEAM_CATEGORIES } from "@/lib/office/categories";
 import { TaskForm } from "../forms";
 import { MembersForm } from "./members-form";
 import { NewMemberForm } from "./new-member-form";
@@ -67,6 +68,33 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
           </Link>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">{team.name}</h1>
           {team.description && <p className="text-sm text-muted">{team.description}</p>}
+          {manager ? (
+            <form action={setTeamCategoryAction} className="mt-2 flex items-center gap-2 text-sm">
+              <input type="hidden" name="lang" value={lang} />
+              <input type="hidden" name="teamId" value={team.id} />
+              <label className="flex items-center gap-2 text-muted">
+                {t.category}
+                <select
+                  name="category"
+                  defaultValue={isTeamCategory(team.category) ? team.category : "other"}
+                  className="rounded-md border border-border bg-background px-2 py-1 text-foreground"
+                >
+                  {TEAM_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {dict.teamCategories[c]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="submit" className="rounded-md border border-border px-2 py-1 text-xs">
+                {t.changeCategory}
+              </button>
+            </form>
+          ) : (
+            <p className="mt-2 text-sm text-muted">
+              {t.category}: {dict.teamCategories[isTeamCategory(team.category) ? team.category : "other"]}
+            </p>
+          )}
         </div>
         {manager && (
           <form action={deleteTeamAction}>

@@ -1,5 +1,6 @@
 import { Container, Graphics, Text, type Application, type Ticker } from "pixi.js";
 import type { Appearance } from "@/lib/office/appearance";
+import type { ScreenKind } from "@/lib/office/categories";
 import type { AgentState } from "@/lib/office/events";
 import type { Desk, OfficeLayout } from "@/lib/office/layout";
 import { nextWanderDelayMs, pickWander, roomProps, stepToward, WALK_SPEED, type Point, type RoomProps } from "./motion";
@@ -15,7 +16,7 @@ import { nextWanderDelayMs, pickWander, roomProps, stepToward, WALK_SPEED, type 
  */
 export type Theme = { surface: string; foreground: string; muted: string; border: string; accent: string; danger: string };
 
-export type SceneAgent = { id: string; name: string; appearance: Appearance; focus: boolean; coder: boolean };
+export type SceneAgent = { id: string; name: string; appearance: Appearance; focus: boolean; screen: ScreenKind };
 export type SceneMeeting = { taskId: string; kind: "planning" | "closing"; agentIds: string[] };
 
 type Move = { to: Point; pauseMs: number; bubble?: string; prop?: "coffee" };
@@ -35,6 +36,7 @@ type Avatar = {
   bubbleText: Text;
   screenOff: Graphics;
   screenLines: Container;
+  screen: ScreenKind;
   cursor: Graphics;
   desk: Desk;
   home: Point;
@@ -251,21 +253,50 @@ export class OfficeScene {
     this.add(monitor, y + 11);
     const screenOff = new Graphics().rect(mx - 19, y - 37, 38, 24).fill({ color: 0x111827 });
     this.add(screenOff, y + 12);
-    // Contenido: líneas de código de colores (equipos de código) o un documento (resto).
+    // Contenido según la categoría del equipo: código, gráficas (marketing, ventas), vídeo (multimedia),
+    // lienzo (diseño) o un documento. Hijo 2 = la parte que se anima (ver `tick`).
     const screenLines = new Container();
-    const bg = new Graphics().rect(mx - 19, y - 37, 38, 24).fill({ color: a.coder ? 0x0f172a : 0xf8fafc });
+    const kind = a.screen;
+    const dark = kind === "code" || kind === "media";
+    const bg = new Graphics().rect(mx - 19, y - 37, 38, 24).fill({ color: dark ? 0x0f172a : 0xf8fafc });
     screenLines.addChild(bg);
     const linesMask = new Graphics().rect(mx - 19, y - 37, 38, 24).fill({ color: 0xffffff });
     const lines = new Container();
-    for (let i = 0; i < 10; i++) {
-      const indent = a.coder ? [0, 4, 8, 4, 8, 12, 4, 0, 4, 8][i] : 0;
-      const w = a.coder ? 8 + ((i * 7) % 18) : 14 + ((i * 5) % 16);
-      const color = a.coder ? CODE_COLORS[i % CODE_COLORS.length] : 0x94a3b8;
-      lines.addChild(new Graphics().roundRect(mx - 16 + indent, y - 34 + i * 4, w, 2, 1).fill({ color }));
+    if (kind === "code" || kind === "doc") {
+      for (let i = 0; i < 10; i++) {
+        const code = kind === "code";
+        const indent = code ? [0, 4, 8, 4, 8, 12, 4, 0, 4, 8][i] : 0;
+        const w = code ? 8 + ((i * 7) % 18) : 14 + ((i * 5) % 16);
+        const color = code ? CODE_COLORS[i % CODE_COLORS.length] : 0x94a3b8;
+        lines.addChild(new Graphics().roundRect(mx - 16 + indent, y - 34 + i * 4, w, 2, 1).fill({ color }));
+      }
+    } else if (kind === "chart") {
+      // Barras que avanzan (se repiten cada 16 px) y una línea base.
+      const bars = new Graphics();
+      for (let i = 0; i < 8; i++) {
+        const h = [8, 12, 6, 15, 10, 17, 9, 14][i];
+        bars.rect(mx - 17 + i * 8, y - 15 - h, 5, h).fill({ color: i % 2 ? 0x60a5fa : 0xf59e0b });
+      }
+      lines.addChild(bars);
+      bg.rect(mx - 18, y - 15, 36, 1).fill({ color: 0x94a3b8 });
+    } else if (kind === "media") {
+      // Fotograma con "play", línea de tiempo y cabezal que la recorre.
+      bg.rect(mx - 17, y - 35, 34, 13).fill({ color: 0x334155 })
+        .poly([mx - 3, y - 32, mx - 3, y - 25, mx + 4, y - 28.5]).fill({ color: 0xffffff })
+        .rect(mx - 17, y - 19, 34, 3).fill({ color: 0x7c3aed })
+        .rect(mx - 17, y - 15.5, 22, 1.5).fill({ color: 0x22c55e });
+      lines.addChild(new Graphics().rect(mx - 17, y - 21, 1.5, 7).fill({ color: 0xf43f5e }));
+    } else {
+      // Lienzo de diseño: formas de colores y un pincel que se mueve.
+      bg.circle(mx - 9, y - 27, 5).fill({ color: 0xf472b6 })
+        .roundRect(mx - 1, y - 33, 13, 9, 2).fill({ color: 0x38bdf8 })
+        .poly([mx - 14, y - 15, mx - 6, y - 15, mx - 10, y - 21]).fill({ color: 0xfbbf24 })
+        .rect(mx + 2, y - 20, 12, 3).fill({ color: 0xa78bfa });
+      lines.addChild(new Graphics().circle(mx + 4, y - 22, 1.6).fill({ color: 0x1f2937 }));
     }
     lines.mask = linesMask;
     screenLines.addChild(linesMask, lines);
-    const cursor = new Graphics().rect(mx - 16, y - 34, 2, 3).fill({ color: a.coder ? 0xffffff : 0x1f2937 });
+    const cursor = new Graphics().rect(mx - 16, y - 34, 2, 3).fill({ color: kind === "code" ? 0xffffff : 0x1f2937 });
     screenLines.addChild(cursor);
     screenLines.visible = false;
     this.add(screenLines, y + 13);
@@ -373,6 +404,7 @@ export class OfficeScene {
       bubbleText,
       screenOff,
       screenLines,
+      screen: a.screen,
       cursor,
       desk,
       home,
@@ -566,11 +598,18 @@ export class OfficeScene {
     });
 
     for (const a of this.avatars.values()) {
-      // Pantalla: el código "se escribe" (las líneas suben) y el cursor parpadea.
+      // Pantalla: el código o el texto "se escribe" (las líneas suben) y el cursor parpadea; las gráficas
+      // avanzan, el cabezal del vídeo recorre la línea de tiempo y el pincel dibuja.
       if (a.screenLines.visible) {
         const lines = a.screenLines.children[2] as Container;
-        if (!this.reducedMotion) lines.y = -((time * 6) % 16);
-        a.cursor.visible = Math.floor(time * 2) % 2 === 0;
+        const typing = a.screen === "code" || a.screen === "doc";
+        if (!this.reducedMotion) {
+          if (typing) lines.y = -((time * 6) % 16);
+          else if (a.screen === "chart") lines.x = -((time * 6) % 16);
+          else if (a.screen === "media") lines.x = (time * 6) % 34;
+          else lines.position.set(Math.sin(time * 1.7) * 9, Math.cos(time * 1.1) * 4);
+        }
+        a.cursor.visible = typing && Math.floor(time * 2) % 2 === 0;
       }
     }
     if (this.reducedMotion) return;

@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { agent, department, officeEvent, task, taskStep, team, teamMember } from "@/db/schema";
 import { createAgent, defaultOfficeId } from "@/lib/agents";
+import { categoryHasWorkspace, type TeamCategory } from "./categories";
 
 /** Datos de departamentos, equipos y tareas. Todo filtra por `organizationId` del contexto verificado. */
 
@@ -36,19 +37,46 @@ export async function getTeam(organizationId: string, teamId: string) {
   return row ?? null;
 }
 
+/**
+ * Crea un equipo de una categoría. Sin `departmentId`, va a la sala que se llama como la categoría
+ * (`roomName`, ya traducido), y si no existe se crea. Los de programación nacen con espacio de trabajo.
+ */
 export async function createTeam(
   organizationId: string,
-  input: { departmentId: string; name: string; description: string },
+  input: { departmentId: string | null; roomName: string; category: TeamCategory; name: string; description: string },
 ) {
-  const [dep] = await db
-    .select({ id: department.id })
-    .from(department)
-    .where(and(eq(department.organizationId, organizationId), eq(department.id, input.departmentId)))
-    .limit(1);
-  if (!dep) throw new Error("Departamento no válido");
+  let departmentId: string;
+  if (input.departmentId) {
+    const [dep] = await db
+      .select({ id: department.id })
+      .from(department)
+      .where(and(eq(department.organizationId, organizationId), eq(department.id, input.departmentId)))
+      .limit(1);
+    if (!dep) throw new Error("Departamento no válido");
+    departmentId = dep.id;
+  } else {
+    const wanted = input.roomName.trim().toLocaleLowerCase();
+    const existing = (await listDepartments(organizationId)).find((d) => d.name.trim().toLocaleLowerCase() === wanted);
+    departmentId = existing?.id ?? (await createDepartment(organizationId, input.roomName.trim()));
+  }
   const id = crypto.randomUUID();
-  await db.insert(team).values({ id, organizationId, ...input });
+  await db.insert(team).values({
+    id,
+    organizationId,
+    departmentId,
+    category: input.category,
+    name: input.name,
+    description: input.description,
+    workspace: categoryHasWorkspace(input.category),
+  });
   return id;
+}
+
+export async function setTeamCategory(organizationId: string, teamId: string, category: TeamCategory) {
+  await db
+    .update(team)
+    .set({ category, updatedAt: new Date() })
+    .where(and(eq(team.organizationId, organizationId), eq(team.id, teamId)));
 }
 
 export async function deleteTeam(organizationId: string, teamId: string) {

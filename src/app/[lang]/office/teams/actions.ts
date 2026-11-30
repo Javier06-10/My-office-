@@ -16,6 +16,7 @@ import {
   getTeam,
   moveDepartment,
   setDepartmentColor,
+  setTeamCategory,
   setTeamCodeSettings,
   setTeamMembers,
   teamMembers,
@@ -24,6 +25,7 @@ import { isRepoFullName } from "@/lib/github/core";
 import { listUserInstallationRepos, listUserInstallations, saveInstallation, userGitHubToken } from "@/lib/github";
 import { createProgrammingDepartment } from "@/lib/office/templates";
 import { setTeamAutonomy } from "@/lib/office/room";
+import { isTeamCategory } from "@/lib/office/categories";
 import { availableProviders } from "@/lib/providers";
 import { isProvider, isValidModelId } from "@/lib/providers/catalog";
 import { openTaskPullRequest } from "@/lib/workspace";
@@ -53,21 +55,42 @@ export async function createTeamAction(_p: FormState, fd: FormData): Promise<For
   const parsed = z
     .object({
       lang,
-      departmentId: uuid,
+      // "auto": la sala con el nombre de la categoría (se crea si no existe).
+      departmentId: z.union([uuid, z.literal("auto")]),
+      category: z.string().refine(isTeamCategory),
       name: z.string().trim().min(1).max(60),
       description: z.string().trim().max(300),
     })
     .safeParse(Object.fromEntries(fd));
-  if (!parsed.success) return { status: "error" };
+  if (!parsed.success || !isTeamCategory(parsed.data.category)) return { status: "error" };
   const ctx = await managerCtx();
   if (!ctx) return { status: "forbidden" };
+  const { departmentId, category, name, description } = parsed.data;
+  const roomName = (parsed.data.lang === "en" ? en : es).teamCategories[category];
   let teamId: string;
   try {
-    teamId = await createTeam(ctx.organizationId, parsed.data);
+    teamId = await createTeam(ctx.organizationId, {
+      departmentId: departmentId === "auto" ? null : departmentId,
+      roomName,
+      category,
+      name,
+      description,
+    });
   } catch {
     return { status: "error" };
   }
   redirect(`/${parsed.data.lang}/office/teams/${teamId}`);
+}
+
+export async function setTeamCategoryAction(fd: FormData): Promise<void> {
+  const parsed = z
+    .object({ lang, teamId: uuid, category: z.string().refine(isTeamCategory) })
+    .safeParse({ lang: fd.get("lang"), teamId: fd.get("teamId"), category: fd.get("category") });
+  if (!parsed.success || !isTeamCategory(parsed.data.category)) return;
+  const ctx = await managerCtx();
+  if (!ctx) return;
+  await setTeamCategory(ctx.organizationId, parsed.data.teamId, parsed.data.category);
+  revalidatePath(`/${parsed.data.lang}/office`, "layout");
 }
 
 export async function saveMembersAction(_p: FormState, fd: FormData): Promise<FormState> {

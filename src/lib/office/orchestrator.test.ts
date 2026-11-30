@@ -62,7 +62,7 @@ async function drain() {
 
 async function newTeam() {
   const depId = await m.teams.createDepartment(ORG, "Programación");
-  const teamId = await m.teams.createTeam(ORG, { departmentId: depId, name: "Equipo", description: "" });
+  const teamId = await m.teams.createTeam(ORG, { departmentId: depId, roomName: "", category: "other", name: "Equipo", description: "" });
   await m.teams.setTeamMembers(
     ORG,
     teamId,
@@ -75,7 +75,8 @@ async function newTeam() {
   return teamId;
 }
 
-describe("orquestador de tareas", () => {
+// PGlite en un proceso y el modelo de demo: las tareas completas rondan los 5 s en máquinas lentas.
+describe("orquestador de tareas", { timeout: 20_000 }, () => {
   it("planifica, espera aprobación, ejecuta los pasos en orden y resume", async () => {
     const teamId = await newTeam();
     const taskId = await m.orch.createTask(ORG, teamId, "u1", "Login", "Añadir inicio de sesión");

@@ -4,6 +4,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { agent as agentTable, officeEvent, task as taskTable, taskStep, team as teamTable } from "@/db/schema";
 import { REASONING_DETAIL } from "./details";
+import { callSettings, parseParams } from "@/lib/providers/params";
 import { approvalSecret, buildAgentToolkit } from "@/lib/agent-tools";
 import { applyApprovals, pendingApprovalIds, type ApprovalDecision } from "@/lib/chat/approvals";
 import { runAgentTurn, textOf } from "@/lib/chat/run-turn";
@@ -184,6 +185,7 @@ export async function handlePlan(taskId: string) {
       const { output } = await generateText({
         model: await getLanguageModel(t.organizationId, lead),
         instructions: lead.systemPrompt || undefined,
+        ...callSettings(lead),
         prompt: planPrompt(t.brief, members),
         output: Output.object({ schema: planSchema }),
       });
@@ -305,7 +307,8 @@ export async function handleStep(stepId: string) {
       tools,
       requiresApproval,
       approvalSecret: approvalSecret(),
-      temperature: agent.temperature ?? undefined,
+      settings: callSettings(agent),
+      maxSteps: parseParams(agent.params).maxSteps,
       abortSignal: controller.signal,
       onChunk: (chunk) => {
         if (chunk.type === "tool-call") {
@@ -405,6 +408,7 @@ export async function handleFinalize(taskId: string) {
       const { text } = await generateText({
         model: await getLanguageModel(t.organizationId, lead),
         instructions: lead.systemPrompt || undefined,
+        ...callSettings(lead),
         prompt: summaryPrompt(t.brief, done),
       });
       if (text.trim()) result = text.trim();

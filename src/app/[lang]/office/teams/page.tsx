@@ -16,6 +16,7 @@ import { availableProviders } from "@/lib/providers";
 import { requireOrg } from "@/lib/session";
 import { departmentColorAction, moveDepartmentAction } from "./actions";
 import { CreateModals } from "./create-modals";
+import { PromptsCard } from "./prompts-card";
 
 export default async function TeamsPage() {
   const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
@@ -78,6 +79,8 @@ async function Teams({ lang, dict }: { lang: Locale; dict: Dictionary }) {
           </div>
         ))}
       </dl>
+
+      {manager && <PromptsCard lang={lang} t={t} />}
 
       {departments.length === 0 && (
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border bg-surface p-10 text-center">

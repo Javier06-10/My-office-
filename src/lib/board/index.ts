@@ -7,6 +7,7 @@ import { createAgent, defaultOfficeId } from "@/lib/agents";
 import { resolveAppearance } from "@/lib/office/appearance";
 import { createTask } from "@/lib/office/orchestrator";
 import { getLanguageModel } from "@/lib/providers";
+import { callSettings } from "@/lib/providers/params";
 import { enqueue } from "@/lib/queue";
 import {
   mentionedSpeaker,
@@ -284,7 +285,7 @@ async function speak(m: MeetingRow, who: AgentRow, opts: { role: "president" | "
       model: await getLanguageModel(m.organizationId, who),
       system: [own, opts.role === "president" ? PRESIDENT_ROLE : ""].filter(Boolean).join("\n\n"),
       prompt: opts.prompt,
-      temperature: who.temperature ?? undefined,
+      ...callSettings(who),
       // Los errores del proveedor no cortan textStream (solo lo terminan): se recogen aquí.
       onError: ({ error }) => {
         failure = error;

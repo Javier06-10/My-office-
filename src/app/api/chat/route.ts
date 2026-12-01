@@ -22,13 +22,14 @@ import { applyApprovals, denyPending, pendingApprovalIds } from "@/lib/chat/appr
 import { isToolCallError, toolErrorText } from "@/lib/chat/run-turn";
 import { getOrgContext } from "@/lib/org-context";
 import { getLanguageModel, MissingCredentialError } from "@/lib/providers";
+import { callSettings, DEFAULTS, parseParams } from "@/lib/providers/params";
 import { agentWork, workContextInstructions } from "@/lib/office/agent-live";
 import { assignableTeams, PROPOSE_TASK, proposalInstructions, proposeTaskTool } from "@/lib/chat/task-proposal";
 
 /** Cuántos mensajes previos se envían al modelo como contexto. */
-const HISTORY_LIMIT = 50;
+const HISTORY_LIMIT = DEFAULTS.historyLimit;
 /** Máximo de pasos (llamadas a herramientas + respuestas) por turno. */
-const MAX_STEPS = 8;
+const MAX_STEPS = DEFAULTS.maxSteps;
 
 const body = z.union([
   z.object({
@@ -98,7 +99,8 @@ export async function POST(req: Request) {
     await appendMessages(conversation.id, [userMessage], messageText(userMessage).slice(0, 80));
     history = [...prefix, userMessage];
   }
-  history = history.slice(-HISTORY_LIMIT);
+  const params = parseParams(agent.params);
+  history = history.slice(-(params.historyLimit ?? HISTORY_LIMIT));
 
   // --- Herramientas: skills (load_skill) + servidores MCP del agente ---
   const kit = await buildAgentToolkit(ctx.organizationId, agent);
@@ -114,12 +116,12 @@ export async function POST(req: Request) {
       model,
       instructions: instructions || undefined,
       messages: await convertToModelMessages(history, { tools, ignoreIncompleteToolCalls: true }),
-      temperature: agent.temperature ?? undefined,
+      ...callSettings(agent),
       abortSignal: req.signal,
       ...(hasTools
         ? {
             tools,
-            stopWhen: isStepCount(MAX_STEPS),
+            stopWhen: isStepCount(params.maxSteps ?? MAX_STEPS),
             toolApproval: ({ toolCall }) =>
               toolCall.toolName !== PROPOSE_TASK && kit.requiresApproval(toolCall.toolName) ? { type: "user-approval" as const } : "not-applicable",
             experimental_toolApprovalSecret: approvalSecret(),

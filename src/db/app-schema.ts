@@ -78,6 +78,8 @@ export const agent = pgTable(
     model: text("model").notNull(),
     systemPrompt: text("system_prompt").notNull().default(""),
     temperature: real("temperature"),
+    /** Parámetros avanzados del modelo (esfuerzo de razonamiento, longitud, pasos…): ver lib/providers/params.ts. */
+    params: jsonb("params"),
     /** Aspecto en la oficina visual: `{ color, accessory }` (ver src/lib/office/appearance.ts). */
     appearance: jsonb("appearance"),
     /** Modo enfoque: en la oficina visual no se levanta ni le interrumpen. */

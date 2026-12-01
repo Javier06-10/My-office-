@@ -175,7 +175,7 @@ export async function setAgentFocus(organizationId: string, agentId: string, foc
 export async function updateAgent(
   organizationId: string,
   agentId: string,
-  input: { name: string; description: string; provider: string; model: string; systemPrompt: string; temperature: number | null },
+  input: { name: string; description: string; provider: string; model: string; systemPrompt: string; temperature: number | null; params?: unknown },
 ) {
   await db
     .update(agent)

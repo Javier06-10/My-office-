@@ -13,6 +13,7 @@ import { AgentShell } from "../agent-shell";
 import { AgentConfigForm } from "./agent-config-form";
 import { AgentToolsForm } from "./agent-tools-form";
 import { availableProviders } from "@/lib/providers";
+import { parseParams } from "@/lib/providers/params";
 import { AppearanceForm } from "./appearance-form";
 import { resolveAppearance } from "@/lib/office/appearance";
 
@@ -71,6 +72,7 @@ async function Content({
               model: agent.model,
               systemPrompt: agent.systemPrompt,
               temperature: agent.temperature,
+              params: parseParams(agent.params),
             }}
           />
           <AppearanceForm

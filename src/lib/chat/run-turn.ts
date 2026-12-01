@@ -22,6 +22,8 @@ export type TurnOptions = {
   approvalSecret: string | Uint8Array;
   temperature?: number;
   maxSteps?: number;
+  /** Parámetros avanzados del agente (esfuerzo, longitud, top-p…): ver lib/providers/params.ts. */
+  settings?: ReturnType<typeof import("@/lib/providers/params").callSettings>;
   abortSignal?: AbortSignal;
   /** Cada trozo del stream (para emitir eventos en vivo). */
   onChunk?: (chunk: TextStreamPart<ToolSet>) => void;
@@ -39,6 +41,7 @@ export async function runAgentTurn(o: TurnOptions): Promise<UIMessage[]> {
     instructions: o.instructions || undefined,
     messages: await convertToModelMessages(o.history, { tools: o.tools, ignoreIncompleteToolCalls: true }),
     temperature: o.temperature,
+    ...o.settings,
     abortSignal: o.abortSignal,
     onChunk: o.onChunk ? ({ chunk }) => o.onChunk!(chunk as TextStreamPart<ToolSet>) : undefined,
     ...(hasTools

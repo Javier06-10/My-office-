@@ -114,6 +114,21 @@ describe("juntas de decisión", { timeout: 30_000 }, () => {
     expect(await m.board.decideMeeting(ORG, "u1", id, { decision: "otra", tasks: [] })).toBeNull();
   });
 
+  it("instrucciones para todos los agentes salvo la Presidencia", async () => {
+    const { eq } = await import("drizzle-orm");
+    const { applySuggestedPrompts } = await import("@/lib/office/agent-prompts-server");
+    const before = (await m.board.getPresident(ORG))!;
+    // Primero solo los vacíos (los dos agentes de prueba no tienen instrucciones).
+    expect(await applySuggestedPrompts(ORG, { onlyEmpty: true })).toBe(2);
+    expect(await applySuggestedPrompts(ORG, { onlyEmpty: true })).toBe(0);
+    const [web] = await m.db.select().from(m.schema.agent).where(eq(m.schema.agent.id, "j-web"));
+    expect(web.systemPrompt).toContain("Eres Web, Frontend del equipo «Web» en Org");
+    expect(web.systemPrompt).toContain("Estándares de desarrollo de software");
+    // Todos: se reescriben, pero la Presidencia conserva las suyas.
+    expect(await applySuggestedPrompts(ORG, { onlyEmpty: false })).toBe(2);
+    expect((await m.board.getPresident(ORG))!.systemPrompt).toBe(before.systemPrompt);
+  });
+
   it("no se ven juntas de otra organización", async () => {
     const [any] = await m.board.listMeetings(ORG);
     expect(await m.board.meetingView("otra-org", any.id)).toBeNull();

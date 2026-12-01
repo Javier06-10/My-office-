@@ -1,7 +1,7 @@
 "use client";
 
 import { Crown, Gavel, Loader2 } from "lucide-react";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { CategoryIcon } from "@/components/category-icon";
 import { ProviderModelFields } from "@/components/provider-model-fields";
 import type { Locale } from "@/i18n/config";
@@ -30,9 +30,11 @@ export function PresidentCard({
   t: Dictionary["meetings"];
   providerLabels: { provider: string; model: string };
 }) {
-  const [state, action, pending] = useActionState(presidentAction, { status: "idle" } as PresidentState);
-  const [editing, setEditing] = useState(!president);
-  const bad = state.status !== "idle" && state.status !== "saved";
+  const [editing, setEditing] = useState(false);
+  // Cada vez que se abre el formulario se monta de nuevo (estado limpio); al guardar, se cierra.
+  const [round, setRound] = useState(0);
+  const [saved, setSaved] = useState(false);
+  const open = canManage && (!president || editing);
   return (
     <section className="flex flex-col gap-3 rounded-2xl border border-[#fde68a] bg-surface p-5">
       <div className="flex items-start justify-between gap-3">
@@ -47,53 +49,104 @@ export function PresidentCard({
           </div>
         </div>
         {president && canManage && !editing && (
-          <button type="button" onClick={() => setEditing(true)} className="rounded-md border border-border px-2.5 py-1 text-xs hover:bg-background">
+          <button
+            type="button"
+            onClick={() => {
+              setSaved(false);
+              setRound((r) => r + 1);
+              setEditing(true);
+            }}
+            className="rounded-md border border-border px-2.5 py-1 text-xs hover:bg-background"
+          >
             {t.change}
           </button>
         )}
       </div>
       {!president && <p className="text-sm text-muted">{t.presidentHint}</p>}
-      {canManage && editing && (
-        <div className="grid gap-4 md:grid-cols-2">
+      {saved && !open && (
+        <p role="status" className="text-sm text-muted">
+          {t.saved}
+        </p>
+      )}
+      {open && (
+        <PresidentForms
+          key={round}
+          lang={lang}
+          agents={agents}
+          providers={providers}
+          t={t}
+          providerLabels={providerLabels}
+          onSaved={() => {
+            setSaved(true);
+            setEditing(false);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function PresidentForms({
+  lang,
+  agents,
+  providers,
+  t,
+  providerLabels,
+  onSaved,
+}: {
+  lang: Locale;
+  agents: { id: string; name: string }[];
+  providers: ProviderId[];
+  t: Dictionary["meetings"];
+  providerLabels: { provider: string; model: string };
+  onSaved: () => void;
+}) {
+  const [state, action, pending] = useActionState(presidentAction, { status: "idle" } as PresidentState);
+  useEffect(() => {
+    if (state.status === "saved") onSaved();
+  }, [state, onSaved]);
+  const bad = state.status !== "idle" && state.status !== "saved";
+  return (
+    <>
+      <div className="grid gap-4 md:grid-cols-2">
+        <form action={action} className="flex flex-col gap-3 rounded-xl bg-background p-3">
+          <p className="text-sm font-medium">{t.createPresident}</p>
+          <input type="hidden" name="lang" value={lang} />
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+            {t.presidentName}
+            <input name="name" required maxLength={60} placeholder={t.presidentNamePlaceholder} defaultValue={t.presidentNamePlaceholder.replace(/^.*?:\s*/, "")} className={`${field} text-foreground`} />
+          </label>
+          {providers.length > 0 && <ProviderModelFields providers={providers} labels={providerLabels} />}
+          <button type="submit" disabled={pending} className="self-start rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground disabled:opacity-60">
+            {t.appoint}
+          </button>
+        </form>
+        {agents.length > 0 && (
           <form action={action} className="flex flex-col gap-3 rounded-xl bg-background p-3">
-            <p className="text-sm font-medium">{t.createPresident}</p>
+            <p className="text-sm font-medium">{t.useExisting}</p>
             <input type="hidden" name="lang" value={lang} />
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted">
-              {t.presidentName}
-              <input name="name" required maxLength={60} placeholder={t.presidentNamePlaceholder} defaultValue={t.presidentNamePlaceholder.replace(/^.*?:\s*/, "")} className={`${field} text-foreground`} />
-            </label>
-            {providers.length > 0 && <ProviderModelFields providers={providers} labels={providerLabels} />}
-            <button type="submit" disabled={pending} className="self-start rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground disabled:opacity-60">
+            <select name="agentId" required defaultValue="" className={field}>
+              <option value="" disabled>
+                {t.pickAgent}
+              </option>
+              {agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+            <button type="submit" disabled={pending} className="self-start rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-surface disabled:opacity-60">
               {t.appoint}
             </button>
           </form>
-          {agents.length > 0 && (
-            <form action={action} className="flex flex-col gap-3 rounded-xl bg-background p-3">
-              <p className="text-sm font-medium">{t.useExisting}</p>
-              <input type="hidden" name="lang" value={lang} />
-              <select name="agentId" required defaultValue="" className={field}>
-                <option value="" disabled>
-                  {t.pickAgent}
-                </option>
-                {agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-              <button type="submit" disabled={pending} className="self-start rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-surface disabled:opacity-60">
-                {t.appoint}
-              </button>
-            </form>
-          )}
-        </div>
-      )}
-      {state.status !== "idle" && (
-        <p role={bad ? "alert" : "status"} className={`text-sm ${bad ? "text-danger" : "text-muted"}`}>
-          {state.status === "saved" ? t.saved : t.presidentErrors[state.status as keyof Dictionary["meetings"]["presidentErrors"]]}
+        )}
+      </div>
+      {bad && (
+        <p role="alert" className="text-sm text-danger">
+          {t.presidentErrors[state.status as keyof Dictionary["meetings"]["presidentErrors"]]}
         </p>
       )}
-    </section>
+    </>
   );
 }
 

@@ -276,11 +276,19 @@ async function speak(m: MeetingRow, who: AgentRow, opts: { role: "president" | "
     .returning();
   let text = "";
   try {
+    // Un agente sin instrucciones propias recibe una mínima: algunos proveedores (Anthropic) rechazan un
+    // prompt de sistema vacío.
+    const own = who.systemPrompt.trim() || `Eres ${who.name}${who.description ? `, ${who.description}` : ""}.`;
+    let failure: unknown = null;
     const result = streamText({
       model: await getLanguageModel(m.organizationId, who),
-      system: [who.systemPrompt, opts.role === "president" ? PRESIDENT_ROLE : ""].filter(Boolean).join("\n\n"),
+      system: [own, opts.role === "president" ? PRESIDENT_ROLE : ""].filter(Boolean).join("\n\n"),
       prompt: opts.prompt,
       temperature: who.temperature ?? undefined,
+      // Los errores del proveedor no cortan textStream (solo lo terminan): se recogen aquí.
+      onError: ({ error }) => {
+        failure = error;
+      },
     });
     let lastSave = 0;
     for await (const delta of result.textStream) {
@@ -290,6 +298,7 @@ async function speak(m: MeetingRow, who: AgentRow, opts: { role: "president" | "
         await db.update(boardMeetingMessage).set({ content: text }).where(eq(boardMeetingMessage.id, msg.id));
       }
     }
+    if (failure) throw failure;
     await db.update(boardMeetingMessage).set({ content: text || "(sin respuesta)", status: "done" }).where(eq(boardMeetingMessage.id, msg.id));
     return text;
   } catch (err) {

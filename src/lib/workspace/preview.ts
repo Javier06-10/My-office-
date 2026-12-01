@@ -72,7 +72,10 @@ export function extractCodeFiles(texts: string[]): TaskFile[] {
       if (!name) {
         const e = ext ?? "txt";
         const base = DEFAULT_NAME[e];
-        if (base && !files.has(base)) name = base;
+        // Un documento HTML completo sin nombre es la (nueva) versión de la página: p. ej. el revisor que
+        // devuelve el archivo corregido entero. Sustituye a index.html en vez de quedar como fragmento.
+        const wholePage = e === "html" && /^\s*<(!doctype\s+html|html)[\s>]/i.test(content);
+        if (base && (!files.has(base) || wholePage)) name = base;
         else {
           unnamed[e] = (unnamed[e] ?? 0) + 1;
           name = `fragmento-${unnamed[e]}.${e}`;

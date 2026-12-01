@@ -22,6 +22,15 @@ describe("archivos de las respuestas", () => {
     expect(files.map((f) => f.path)).toEqual(["index.html"]);
   });
 
+  it("un documento HTML completo sin nombre es la nueva versión de index.html (p. ej. el revisor)", () => {
+    const files = extractCodeFiles([
+      `**index.html**\n${fence}html\n<!DOCTYPE html>\n<html><body>v1</body></html>\n${fence}`,
+      `Versión corregida:\n${fence}html\n<!DOCTYPE html>\n<html><body>v2</body></html>\n${fence}\n\nY un detalle:\n${fence}html\n<button>Comprar</button>\n${fence}`,
+    ]);
+    expect(files.find((f) => f.path === "index.html")?.content).toContain("v2");
+    expect(files.map((f) => f.path)).toEqual(["fragmento-1.html", "index.html"]);
+  });
+
   it("dos bloques del mismo lenguaje sin nombre no se pisan", () => {
     const files = extractCodeFiles([`${fence}css\na{}\n${fence}\n${fence}css\nb{}\n${fence}`]);
     expect(files.map((f) => f.path)).toEqual(["fragmento-1.css", "styles.css"]);

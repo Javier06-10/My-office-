@@ -4,6 +4,7 @@ import { ArrowRight, Focus, MessageSquare, SlidersHorizontal, X } from "lucide-r
 import Link from "next/link";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
+import { detailText } from "@/lib/office/details";
 import type { AgentState, OfficeEvent } from "@/lib/office/events";
 import type { LiveMap } from "@/lib/office/live-state";
 import type { OfficeAgent, OfficeSnapshot } from "@/lib/office/snapshot";
@@ -22,6 +23,7 @@ type Props = {
   t: Dictionary["officeView"];
   states: Dictionary["task"]["agentState"];
   taskEvents: Dictionary["task"]["events"];
+  reasoningLabel: string;
   onClose: () => void;
   onToggleFocus: () => void;
   focusError: boolean;
@@ -96,7 +98,8 @@ export function AgentPanel(p: Props) {
     if (e.type === "handoff") return { text: `${p.taskEvents.handoff} ${name((e.payload as { toAgentId: string }).toAgentId)}`, source: t.sourceHandoff };
     if (e.type === "agent.state") {
       const s = e.payload as { state: AgentState; detail?: string };
-      return { text: p.states[s.state] + (s.detail ? ` · ${s.detail}` : ""), source: t.sourceState };
+      const d = detailText(s.detail, { reasoning: p.reasoningLabel });
+      return { text: p.states[s.state] + (d ? ` · ${d}` : ""), source: t.sourceState };
     }
     return null;
   };
@@ -160,7 +163,7 @@ export function AgentPanel(p: Props) {
         ) : (
           <p className="text-sm text-muted">{t.noTask}</p>
         )}
-        {entry?.detail && task && <p className="text-xs text-muted">{entry.detail}</p>}
+        {entry?.detail && task && <p className="text-xs text-muted">{detailText(entry.detail, { reasoning: p.reasoningLabel })}</p>}
       </section>
 
       {/* Ficha técnica */}

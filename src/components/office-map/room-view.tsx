@@ -14,6 +14,7 @@ import { computeLayout } from "@/lib/office/layout";
 import type { RoomData } from "@/lib/office/room";
 import type { OfficeSnapshot } from "@/lib/office/snapshot";
 import { AgentMonitor } from "./agent-monitor";
+import { detailText } from "@/lib/office/details";
 import { OfficeMap } from "./office-map";
 import { useOfficeLive } from "./use-office-live";
 
@@ -71,7 +72,8 @@ export function RoomView({ lang, snapshot, room, dict }: Props) {
     const T = dict.task;
     if (e.type === "agent.state") {
       const p = e.payload as { state: AgentState; detail?: string };
-      return `${name(e.agentId)}: ${T.agentState[p.state]}${p.detail ? ` (${p.detail})` : ""}`;
+      const d = detailText(p.detail, { reasoning: T.reasoning });
+      return `${name(e.agentId)}: ${T.agentState[p.state]}${d ? ` (${d})` : ""}`;
     }
     if (e.type === "handoff") return `${name(e.agentId)} ${T.events.handoff} ${name((e.payload as { toAgentId: string }).toAgentId)}`;
     if (e.type === "tool.called") return `${name(e.agentId)} ${T.events.tool} ${(e.payload as { tool: string }).tool}`;
@@ -127,10 +129,12 @@ export function RoomView({ lang, snapshot, room, dict }: Props) {
               lang={lang}
               agent={agents.find((a) => a.id === selected)!}
               state={visible[selected]}
+              detail={live[selected]?.detail}
               events={events}
               onClose={() => setSelected(null)}
               t={dict.monitor}
               states={dict.task.agentState}
+              reasoningLabel={dict.task.reasoning}
               filesT={dict.files}
               chatT={dict.chat}
               proposalT={dict.taskProposal}

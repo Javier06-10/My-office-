@@ -1,5 +1,6 @@
 "use client";
 
+import { detailText } from "@/lib/office/details";
 import type { UIMessage } from "ai";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -51,7 +52,8 @@ export function LiveActivity({
     switch (e.type) {
       case "agent.state": {
         const p = e.payload as { state: AgentState; detail?: string };
-        return `${name(e.agentId)}: ${t.agentState[p.state]}${p.detail ? ` (${p.detail})` : ""}`;
+        const d = detailText(p.detail, { reasoning: t.reasoning });
+        return `${name(e.agentId)}: ${t.agentState[p.state]}${d ? ` (${d})` : ""}`;
       }
       case "handoff": {
         const p = e.payload as { toAgentId: string };

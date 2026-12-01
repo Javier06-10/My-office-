@@ -76,7 +76,7 @@ async function Office({ lang, dict }: { lang: Locale; dict: Dictionary }) {
           <p className="max-w-md text-sm text-muted">{dict.office.emptyBody}</p>
         </div>
       ) : (
-        <OfficeView lang={lang} snapshot={snapshot} t={dict.officeView} states={dict.task.agentState} taskEvents={dict.task.events} />
+        <OfficeView lang={lang} snapshot={snapshot} t={dict.officeView} states={dict.task.agentState} taskEvents={dict.task.events} reasoningLabel={dict.task.reasoning} />
       )}
     </section>
   );

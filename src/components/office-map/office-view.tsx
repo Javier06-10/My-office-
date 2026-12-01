@@ -20,13 +20,14 @@ type Props = {
   t: Dictionary["officeView"];
   states: Dictionary["task"]["agentState"];
   taskEvents: Dictionary["task"]["events"];
+  reasoningLabel: string;
 };
 
 /**
  * Oficina visual: plano animado (PixiJS) + panel del agente seleccionado + vista de lista equivalente
  * (teclado y lectores de pantalla). Se mantiene viva con los eventos de /api/office/events.
  */
-export function OfficeView({ lang, snapshot, t, states, taskEvents }: Props) {
+export function OfficeView({ lang, snapshot, t, states, taskEvents, reasoningLabel }: Props) {
   const [view, setView] = useState<"map" | "list">("map");
   const [selected, setSelected] = useState<string | null>(null);
   const router = useRouter();
@@ -158,6 +159,7 @@ export function OfficeView({ lang, snapshot, t, states, taskEvents }: Props) {
               t={t}
               states={states}
               taskEvents={taskEvents}
+              reasoningLabel={reasoningLabel}
               onClose={() => setSelected(null)}
               focusError={focusError}
               onToggleFocus={async () => {

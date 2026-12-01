@@ -3,6 +3,7 @@ import { generateText, Output, type UIMessage } from "ai";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { agent as agentTable, officeEvent, task as taskTable, taskStep, team as teamTable } from "@/db/schema";
+import { REASONING_DETAIL } from "./details";
 import { approvalSecret, buildAgentToolkit } from "@/lib/agent-tools";
 import { applyApprovals, pendingApprovalIds, type ApprovalDecision } from "@/lib/chat/approvals";
 import { runAgentTurn, textOf } from "@/lib/chat/run-turn";
@@ -273,6 +274,8 @@ export async function handleStep(stepId: string) {
   // el archivo que se está escribiendo sin esperar a que acabe el paso.
   let capturing: Promise<unknown> | null = null;
   let lastCaptureAt = 0;
+  // El modelo puede pasar minutos razonando sin escribir texto: se avisa (una vez) para que la oficina lo diga.
+  let reasoningAnnounced = false;
   try {
     // Equipo de código: espacio de trabajo en sandbox + herramienta bash (sin permiso: no sale del sandbox).
     if (team?.workspace) ws = await prepareWorkspace(t, team);
@@ -314,7 +317,12 @@ export async function handleStep(stepId: string) {
           capturing = captureWorkspace(t.id, ws.base, ws.sandbox.session)
             .catch((err) => console.error("[orquestador] captura en vivo", { taskId: t.id, err }))
             .finally(() => (capturing = null));
+        } else if (chunk.type === "reasoning-delta" && !reasoningAnnounced && !textSoFar) {
+          reasoningAnnounced = true;
+          void emit(t, "agent.state", { state: "thinking", detail: REASONING_DETAIL }, agent.id);
         } else if (chunk.type === "text-delta") {
+          // Empieza a escribir tras razonar: se quita el "razonando".
+          if (reasoningAnnounced && !textSoFar) void emit(t, "agent.state", { state: "thinking" }, agent.id);
           textSoFar += chunk.text;
           const now = Date.now();
           // En vivo: cada ~1,2 s, el final de lo escrito (evento) y el texto completo en el paso (para el monitor).

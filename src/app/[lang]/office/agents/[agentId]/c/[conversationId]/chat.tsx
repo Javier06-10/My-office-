@@ -176,7 +176,7 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
           <p className="truncate font-medium leading-tight">{agent.name}</p>
           <p className="truncate text-xs text-muted">
             {busy ? (
-              <span className="text-accent">{writing ? t.writing : t.thinking}</span>
+              <span className="text-accent">{writing ? (last?.parts.some((p) => p.type === "text" && p.text) ? t.writing : t.reasoning) : t.thinking}</span>
             ) : (
               <>
                 {agent.provider} · <span className="font-mono">{agent.model}</span>
@@ -222,6 +222,14 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
               <div className={`flex min-w-0 max-w-[85%] flex-col gap-1 ${mine ? "items-end" : "items-start"}`}>
                 <div className={`rounded-2xl px-4 py-2.5 ${mine ? "rounded-tr-sm bg-accent text-accent-foreground" : "rounded-tl-sm bg-background"}`}>
                   {m.parts.map((p, i) => {
+                    // Razonamiento del modelo: no se muestra su contenido, solo que está pensando.
+                    if (p.type === "reasoning") {
+                      return p.state === "streaming" && !text ? (
+                        <p key={i} className="flex items-center gap-1.5 text-xs italic text-muted">
+                          <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" /> {t.reasoning}
+                        </p>
+                      ) : null;
+                    }
                     if (p.type === "text") {
                       return mine ? (
                         <p key={i} className="whitespace-pre-wrap text-sm">

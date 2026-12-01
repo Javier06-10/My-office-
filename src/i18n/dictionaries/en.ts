@@ -99,6 +99,7 @@ const en: Dictionary = {
     empty: "Write the first message to get started.",
     thinking: "Thinking…",
     writing: "Writing…",
+    reasoning: "Reasoning…",
     copy: "Copy",
     copied: "Copied",
     preview: "Preview",
@@ -243,6 +244,7 @@ const en: Dictionary = {
     noTools: "No tools used yet.",
     needsApproval: "Needs approval",
     waiting: "Waiting for it to start writing…",
+    reasoning: "Reasoning before writing… (the model is thinking the answer through; text will appear here as soon as it starts)",
     idle: "Not working on any task right now.",
     error: "Couldn't load its activity.",
     hint: "Click an agent to watch its screen live.",
@@ -526,6 +528,7 @@ const en: Dictionary = {
       done: "finished their part",
       error: "failed",
     },
+    reasoning: "reasoning",
     events: {
       handoff: "hands off to",
       tool: "uses",

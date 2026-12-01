@@ -101,6 +101,7 @@ const es = {
     empty: "Escribe el primer mensaje para empezar.",
     thinking: "Pensando…",
     writing: "Escribiendo…",
+    reasoning: "Razonando…",
     copy: "Copiar",
     copied: "Copiado",
     preview: "Vista previa",
@@ -246,6 +247,7 @@ const es = {
     noTools: "Aún no ha usado herramientas.",
     needsApproval: "Pide permiso",
     waiting: "Esperando a que empiece a escribir…",
+    reasoning: "Razonando antes de escribir… (el modelo piensa la respuesta; el texto aparecerá aquí en cuanto empiece)",
     idle: "Ahora no está trabajando en ninguna tarea.",
     error: "No se pudo cargar su actividad.",
     hint: "Haz clic en un agente para ver su pantalla en vivo.",
@@ -529,6 +531,7 @@ const es = {
       done: "terminó su parte",
       error: "falló",
     },
+    reasoning: "razonando",
     events: {
       handoff: "pasa el trabajo a",
       tool: "usa",

@@ -9,6 +9,7 @@ import { Chat } from "@/app/[lang]/office/agents/[agentId]/c/[conversationId]/ch
 import { TaskFiles } from "@/components/task-files";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
+import { REASONING_DETAIL } from "@/lib/office/details";
 import type { AgentState, OfficeEvent } from "@/lib/office/events";
 import type { OfficeAgent } from "@/lib/office/snapshot";
 import { PROVIDER_LABELS, type ProviderId } from "@/lib/providers/catalog";
@@ -34,10 +35,12 @@ export function AgentMonitor({
   lang,
   agent,
   state,
+  detail,
   events,
   onClose,
   t,
   states,
+  reasoningLabel,
   filesT,
   chatT,
   proposalT,
@@ -45,10 +48,13 @@ export function AgentMonitor({
   lang: Locale;
   agent: OfficeAgent;
   state: AgentState;
+  /** Detalle del estado actual (p. ej. "reasoning" mientras el modelo razona). */
+  detail?: string;
   events: OfficeEvent[];
   onClose: () => void;
   t: Dictionary["monitor"];
   states: Dictionary["task"]["agentState"];
+  reasoningLabel: string;
   filesT: Dictionary["files"];
   chatT: Dictionary["chat"];
   proposalT: Dictionary["taskProposal"];
@@ -134,6 +140,7 @@ export function AgentMonitor({
             </h2>
             <p className="truncate text-xs text-muted">
               {states[state]}
+              {working && detail === REASONING_DETAIL && ` (${reasoningLabel})`}
               {live?.step && ` · ${t.step}: ${live.step.title}`}
             </p>
           </div>
@@ -226,7 +233,7 @@ export function AgentMonitor({
           aria-live="off"
           className="h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-[#0f172a] p-4 font-mono text-xs leading-relaxed text-[#e2e8f0]"
         >
-          {text ? text : <span className="text-[#64748b]">{failed ? t.error : live?.step === null ? t.idle : t.waiting}</span>}
+          {text ? text : <span className="text-[#64748b]">{failed ? t.error : live?.step === null ? t.idle : working && detail === REASONING_DETAIL ? t.reasoning : t.waiting}</span>}
           {working && <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 bg-[#22c55e] motion-safe:animate-pulse" aria-hidden />}
         </pre>
         <div className="flex flex-col gap-2">

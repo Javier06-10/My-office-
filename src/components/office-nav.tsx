@@ -32,7 +32,7 @@ export function OfficeNav({ items, label }: { items: Item[]; label: string }) {
             key={it.href}
             href={it.href}
             aria-current={active ? "page" : undefined}
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-colors duration-150 ${
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 transition-colors duration-150 ${
               active
                 ? "bg-accent font-medium text-accent-foreground shadow-sm"
                 : "text-muted hover:bg-background hover:text-foreground"
@@ -52,7 +52,7 @@ export function OfficeNavFallback({ items, label }: { items: Item[]; label: stri
   return (
     <nav aria-label={label} className="flex items-center gap-1 rounded-full border border-border bg-surface p-1 text-sm">
       {items.map((it) => (
-        <Link key={it.href} href={it.href} className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-muted">
+        <Link key={it.href} href={it.href} className="flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-muted">
           <NavIcon name={it.icon} />
           {it.label}
         </Link>

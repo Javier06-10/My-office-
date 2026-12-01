@@ -19,6 +19,7 @@ import { TaskForm } from "../forms";
 import { MembersForm } from "./members-form";
 import { NewMemberForm } from "./new-member-form";
 import { SuggestedAgents } from "./suggested-agents";
+import { TeamModelForm } from "./team-model-form";
 import { availableProviders } from "@/lib/providers";
 import { TeamCodeForm } from "../code-forms";
 import { sandboxKind } from "@/lib/workspace";
@@ -159,6 +160,15 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
               tm={dict.newMember}
             />
             <MembersForm lang={lang} teamId={team.id} rows={rows} leadAgentId={team.leadAgentId} t={t} ts={dict.suggested} />
+            {providers.length > 0 && members.length > 0 && (
+              <TeamModelForm
+                lang={lang}
+                teamId={team.id}
+                members={members.map((m) => ({ provider: m.provider, model: m.model }))}
+                providers={providers}
+                t={dict.teamModel}
+              />
+            )}
             {providers.length > 0 && <NewMemberForm lang={lang} teamId={team.id} providers={providers} t={dict.newMember} />}
             <TeamCodeForm
               lang={lang}

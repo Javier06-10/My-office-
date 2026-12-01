@@ -253,3 +253,14 @@ export async function addExistingTeamMember(organizationId: string, teamId: stri
     t.leadAgentId,
   );
 }
+
+/** Pone el mismo proveedor y modelo a todos los miembros del equipo. Devuelve cuántos agentes cambió. */
+export async function setTeamModel(organizationId: string, teamId: string, provider: string, model: string) {
+  const ids = (await teamMembers(organizationId, teamId)).map((m) => m.agentId);
+  if (ids.length === 0) return 0;
+  await db
+    .update(agent)
+    .set({ provider, model, updatedAt: new Date() })
+    .where(and(eq(agent.organizationId, organizationId), inArray(agent.id, ids)));
+  return ids.length;
+}

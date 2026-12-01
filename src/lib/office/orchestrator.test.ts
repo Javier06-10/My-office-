@@ -185,6 +185,26 @@ describe("orquestador de tareas", { timeout: 20_000 }, () => {
     await expect(m.teams.addExistingTeamMember("otra-org", teamId, "ag-dev", "")).rejects.toThrow();
   });
 
+  it("cambiar el modelo de un equipo y la configuración de un agente", async () => {
+    const { eq } = await import("drizzle-orm");
+    const { updateAgent } = await import("@/lib/agents");
+    const teamId = await newTeam();
+    expect(await m.teams.setTeamModel(ORG, teamId, "anthropic", "claude-sonnet-5-5")).toBe(2);
+    const rows = await m.db.select().from(m.schema.agent).where(eq(m.schema.agent.organizationId, ORG));
+    for (const id of ["ag-lider", "ag-dev"]) {
+      expect(rows.find((r) => r.id === id)).toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-5" });
+    }
+    // Otra organización no puede tocar estos agentes.
+    expect(await m.teams.setTeamModel("otra-org", teamId, "demo", "eco")).toBe(0);
+    await updateAgent("otra-org", "ag-dev", { name: "X", description: "", provider: "demo", model: "eco", systemPrompt: "", temperature: null });
+    await updateAgent(ORG, "ag-lider", { name: "Líder", description: "Dirige", provider: "demo", model: "eco", systemPrompt: "Eres el líder.", temperature: 0.3 });
+    const after = await m.db.select().from(m.schema.agent).where(eq(m.schema.agent.organizationId, ORG));
+    expect(after.find((r) => r.id === "ag-lider")).toMatchObject({ provider: "demo", model: "eco", systemPrompt: "Eres el líder.", temperature: 0.3 });
+    expect(after.find((r) => r.id === "ag-dev")).toMatchObject({ name: "Dev", provider: "anthropic" });
+    // Los demás tests usan el modelo de demo.
+    await m.teams.setTeamModel(ORG, teamId, "demo", "eco");
+  });
+
   it("modo autónomo: el plan se aprueba solo y la tarea llega al final sin intervención", async () => {
     const teamId = await newTeam();
     const { eq } = await import("drizzle-orm");

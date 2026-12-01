@@ -10,7 +10,9 @@ import { canManage } from "@/lib/org-context";
 import { requireOrg } from "@/lib/session";
 import { agentSkills, listSkills } from "@/lib/skills";
 import { AgentShell } from "../agent-shell";
+import { AgentConfigForm } from "./agent-config-form";
 import { AgentToolsForm } from "./agent-tools-form";
+import { availableProviders } from "@/lib/providers";
 import { AppearanceForm } from "./appearance-form";
 import { resolveAppearance } from "@/lib/office/appearance";
 
@@ -43,11 +45,12 @@ async function Content({
   if (!agent) notFound();
   if (!canManage(ctx)) redirect(`/${lang}/office/agents/${agent.id}`);
 
-  const [skills, linkedSkills, servers, linkedServers] = await Promise.all([
+  const [skills, linkedSkills, servers, linkedServers, providers] = await Promise.all([
     listSkills(ctx.organizationId),
     agentSkills(ctx.organizationId, agent.id),
     listMcpServers(ctx.organizationId),
     agentMcpServerIds(ctx.organizationId, agent.id),
+    availableProviders(ctx.organizationId),
   ]);
   const linkedSkillIds = new Set(linkedSkills.map((s) => s.id));
 
@@ -56,6 +59,20 @@ async function Content({
       {() => (
         <div className="flex flex-col gap-4">
           <h2 className="text-2xl font-semibold tracking-tight">{dict.agentSettings.title}</h2>
+          <AgentConfigForm
+            lang={lang}
+            providers={providers}
+            t={dict.agentConfig}
+            agent={{
+              id: agent.id,
+              name: agent.name,
+              description: agent.description,
+              provider: agent.provider,
+              model: agent.model,
+              systemPrompt: agent.systemPrompt,
+              temperature: agent.temperature,
+            }}
+          />
           <AppearanceForm
             lang={lang}
             agentId={agent.id}

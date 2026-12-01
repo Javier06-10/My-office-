@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { isLocale } from "@/i18n/config";
-import { getAgent, setAgentAppearance } from "@/lib/agents";
+import { getAgent, setAgentAppearance, updateAgent } from "@/lib/agents";
+import { availableProviders } from "@/lib/providers";
+import { isProvider, isValidModelId } from "@/lib/providers/catalog";
 import { appearanceSchema } from "@/lib/office/appearance";
 import { setAgentMcpServers } from "@/lib/mcp";
 import { canManage, getOrgContext } from "@/lib/org-context";
@@ -49,5 +51,50 @@ export async function saveAppearanceAction(_prev: AgentToolsState, formData: For
   if (!ctx || !canManage(ctx)) return { status: "error" };
   await setAgentAppearance(ctx.organizationId, base.data.agentId, look.data);
   revalidatePath(`/${base.data.lang}/office`, "layout");
+  return { status: "saved" };
+}
+
+export type AgentConfigState = { status: "idle" | "saved" | "error" | "provider" };
+
+const configInput = z.object({
+  lang: z.string().refine(isLocale),
+  agentId: z.string().uuid(),
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(300),
+  provider: z.string(),
+  model: z.string().trim(),
+  systemPrompt: z.string().trim().max(20_000),
+  temperature: z.union([z.literal(""), z.coerce.number().min(0).max(2)]),
+});
+
+/** Proveedor, modelo, nombre, descripción, instrucciones y temperatura del agente (dueño/admin). */
+export async function saveAgentConfigAction(_prev: AgentConfigState, formData: FormData): Promise<AgentConfigState> {
+  const parsed = configInput.safeParse({
+    lang: formData.get("lang"),
+    agentId: formData.get("agentId"),
+    name: formData.get("name"),
+    description: formData.get("description") ?? "",
+    provider: formData.get("provider"),
+    model: formData.get("model"),
+    systemPrompt: formData.get("systemPrompt") ?? "",
+    temperature: formData.get("temperature") ?? "",
+  });
+  if (!parsed.success || !isProvider(parsed.data.provider) || !isValidModelId(parsed.data.model)) return { status: "error" };
+  const ctx = await getOrgContext(await headers());
+  if (!ctx || !canManage(ctx)) return { status: "error" };
+  const agent = await getAgent(ctx.organizationId, parsed.data.agentId);
+  if (!agent) return { status: "error" };
+  // Solo proveedores con clave (o el demo): si no, el agente fallaría en su próxima tarea.
+  if (!(await availableProviders(ctx.organizationId)).includes(parsed.data.provider)) return { status: "provider" };
+  const { name, description, provider, model, systemPrompt, temperature } = parsed.data;
+  await updateAgent(ctx.organizationId, agent.id, {
+    name,
+    description,
+    provider,
+    model,
+    systemPrompt,
+    temperature: temperature === "" ? null : temperature,
+  });
+  revalidatePath(`/${parsed.data.lang}/office`, "layout");
   return { status: "saved" };
 }

@@ -239,7 +239,7 @@ export function AgentPanel(p: Props) {
             {a.focus ? t.focusDisable : t.focusEnable}
           </button>
           <Link
-            href={`/${p.lang}/office/agents/${a.id}`}
+            href={`/${p.lang}/office/agents/${a.id}/settings`}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-2 py-2 text-xs font-medium hover:bg-background"
           >
             <SlidersHorizontal aria-hidden className="h-3.5 w-3.5" />

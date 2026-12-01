@@ -18,6 +18,7 @@ import {
   moveDepartment,
   setDepartmentColor,
   setTeamCategory,
+  setTeamModel,
   setTeamCodeSettings,
   setTeamMembers,
   teamMembers,
@@ -372,4 +373,22 @@ export async function setTeamAutonomyAction(data: {
   await setTeamAutonomy(ctx.organizationId, parsed.data.teamId, parsed.data);
   revalidatePath(`/${parsed.data.lang}/office`, "layout");
   return true;
+}
+
+export type TeamModelState = { status: "idle" | "saved" | "error" | "provider" | "forbidden"; count?: number };
+
+/** Pone el mismo proveedor y modelo a todos los miembros del equipo (dueño/admin). */
+export async function setTeamModelAction(_p: TeamModelState, fd: FormData): Promise<TeamModelState> {
+  const parsed = z
+    .object({ lang, teamId: uuid, provider: z.string(), model: z.string().trim() })
+    .safeParse({ lang: fd.get("lang"), teamId: fd.get("teamId"), provider: fd.get("provider"), model: fd.get("model") });
+  if (!parsed.success || !isProvider(parsed.data.provider) || !isValidModelId(parsed.data.model)) return { status: "error" };
+  const ctx = await managerCtx();
+  if (!ctx) return { status: "forbidden" };
+  if (!(await availableProviders(ctx.organizationId)).includes(parsed.data.provider)) return { status: "provider" };
+  const team = await getTeam(ctx.organizationId, parsed.data.teamId);
+  if (!team) return { status: "error" };
+  const count = await setTeamModel(ctx.organizationId, team.id, parsed.data.provider, parsed.data.model);
+  revalidatePath(`/${parsed.data.lang}/office`, "layout");
+  return { status: "saved", count };
 }

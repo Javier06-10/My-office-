@@ -13,6 +13,7 @@ import type { AgentState, OfficeEvent, TaskStatus } from "@/lib/office/events";
 import { computeLayout } from "@/lib/office/layout";
 import type { RoomData } from "@/lib/office/room";
 import type { OfficeSnapshot } from "@/lib/office/snapshot";
+import { AgentMonitor } from "./agent-monitor";
 import { OfficeMap } from "./office-map";
 import { useOfficeLive } from "./use-office-live";
 
@@ -119,9 +120,25 @@ export function RoomView({ lang, snapshot, room, dict }: Props) {
             )}
           </div>
 
+          {/* Pantalla en vivo del agente seleccionado */}
+          {selected && agents.some((a) => a.id === selected) && (
+            <AgentMonitor
+              lang={lang}
+              agent={agents.find((a) => a.id === selected)!}
+              state={visible[selected]}
+              events={events}
+              onClose={() => setSelected(null)}
+              t={dict.monitor}
+              states={dict.task.agentState}
+            />
+          )}
+
           {/* Quién hace qué */}
           <section aria-label={t.agents} className="flex flex-col gap-2">
-            <h2 className="text-sm font-medium uppercase tracking-wide text-muted">{t.agents}</h2>
+            <h2 className="flex flex-wrap items-baseline justify-between gap-2 text-sm font-medium uppercase tracking-wide text-muted">
+              {t.agents}
+              {!selected && <span className="text-xs font-normal normal-case tracking-normal">{dict.monitor.hint}</span>}
+            </h2>
             <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {agents.map((a) => {
                 const work = room.work.find((w) => w.agentId === a.id);

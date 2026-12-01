@@ -39,8 +39,8 @@ planning → awaiting_plan_approval → running ⇄ awaiting_approval → comple
 | `task.status` | `{ status, teamId, auto? }` (`teamId` desde v1.1: la oficina junta al equipo en la mesa de reuniones; `auto: true` en `running` cuando el plan lo aprobó el propio equipo en modo autónomo) |
 | `agent.state` | `{ state, detail? }` (con `agentId`) |
 | `step.status` | `{ stepId, status }` (`pending`, `running`, `awaiting_approval`, `completed`, `failed`, `skipped`) |
-| `step.output` | `{ stepId, preview }` — fragmento corto, no el resultado completo |
-| `tool.called` | `{ stepId, tool, needsApproval }` |
+| `step.output` | `{ stepId, preview }` — fragmento corto, no el resultado completo. Mientras escribe es el FINAL de lo escrito (`…texto`); al terminar, el principio del resultado. El texto completo en curso se lee en `GET /api/office/agents/{id}/live` |
+| `tool.called` | `{ stepId, tool, needsApproval, summary? }` (`summary`: el comando de bash o los datos resumidos) |
 | `handoff` | `{ fromAgentId, toAgentId, stepId }` |
 
 Ejemplo:

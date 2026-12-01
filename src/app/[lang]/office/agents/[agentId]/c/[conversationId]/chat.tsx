@@ -2,15 +2,24 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from "ai";
-import { useRouter } from "next/navigation";
+import { ArrowUp, Check, Copy, Sparkles, Square } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import type { Dictionary } from "@/i18n/dictionaries/es";
+import { Markdown } from "@/components/markdown";
 import { asToolPart, ToolCall, type ToolPartView } from "@/components/tool-call";
+import type { Dictionary } from "@/i18n/dictionaries/es";
+
+/** Conversaciones cuyo primer mensaje ya se envió (sobrevive a los remontajes del componente). */
+const sentPrompts = new Set<string>();
+
+export type ChatAgent = { name: string; color: string; model: string; provider: string; description: string };
 
 type Props = {
   conversationId: string;
-  agentName: string;
+  agent: ChatAgent;
   initialMessages: UIMessage[];
+  /** Primer mensaje que llega desde la portada del agente (?q=): se envía solo al abrir. */
+  initialPrompt?: string;
   t: Dictionary["chat"];
 };
 
@@ -23,11 +32,43 @@ function errorCode(error: Error | undefined): ErrorCode | null {
   return known.find((c) => error.message.includes(c)) ?? "generic";
 }
 
-export function Chat({ conversationId, agentName, initialMessages, t }: Props) {
+const initials = (n: string) => n.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+
+export function AgentAvatar({ agent, size = "md" }: { agent: Pick<ChatAgent, "name" | "color">; size?: "sm" | "md" | "lg" }) {
+  const box = size === "lg" ? "h-14 w-14 text-lg" : size === "sm" ? "h-7 w-7 text-[10px]" : "h-9 w-9 text-xs";
+  return (
+    <span className={`flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${box}`} style={{ backgroundColor: agent.color }} aria-hidden>
+      {initials(agent.name)}
+    </span>
+  );
+}
+
+function CopyButton({ text, t }: { text: string; t: Dictionary["chat"] }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        await navigator.clipboard.writeText(text);
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted opacity-0 transition-opacity hover:bg-background hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+    >
+      {done ? <Check aria-hidden className="h-3 w-3" /> : <Copy aria-hidden className="h-3 w-3" />}
+      {done ? t.copied : t.copy}
+    </button>
+  );
+}
+
+export function Chat({ conversationId, agent, initialMessages, initialPrompt, t }: Props) {
   const [input, setInput] = useState("");
   const inputId = useId();
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const stick = useRef(true);
   const router = useRouter();
+  const pathname = usePathname();
   const { messages, sendMessage, status, stop, error, addToolApprovalResponse } = useChat({
     id: conversationId,
     messages: initialMessages,
@@ -54,87 +95,178 @@ export function Chat({ conversationId, agentName, initialMessages, t }: Props) {
   });
   const busy = status === "submitted" || status === "streaming";
   const code = errorCode(error);
+  const mdLabels = { copy: t.copy, copied: t.copied, preview: t.preview, hidePreview: t.hidePreview };
 
+  // El primer mensaje que trae la portada del agente se envía una sola vez, ya montado el chat: en desarrollo
+  // React monta dos veces y useChat cancela un envío a medio preparar al desmontar (por eso el temporizador,
+  // que la limpieza del primer montaje anula). La URL se limpia con history.replaceState (router.replace
+  // volvería a renderizar la página).
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
+    if (!initialPrompt || initialMessages.length > 0 || sentPrompts.has(conversationId)) return;
+    const id = setTimeout(() => {
+      sentPrompts.add(conversationId);
+      void sendMessage({ text: initialPrompt });
+      window.history.replaceState(null, "", pathname);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [initialPrompt, initialMessages.length, sendMessage, pathname, conversationId]);
+
+  // Desplaza al final mientras llegan mensajes, salvo que el usuario haya subido a leer.
+  useEffect(() => {
+    const el = listRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [messages, status]);
+
+  // El cuadro de texto crece con el contenido (hasta un máximo).
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [input]);
+
+  function send(text: string) {
+    const clean = text.trim();
+    if (!clean || busy) return;
+    stick.current = true;
+    void sendMessage({ text: clean });
+    setInput("");
+  }
 
   function submit(e?: FormEvent) {
     e?.preventDefault();
-    const text = input.trim();
-    if (!text || busy) return;
-    sendMessage({ text });
-    setInput("");
+    send(input);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) submit(e);
   }
 
+  const last = messages.at(-1);
+  const writing = status === "streaming" && last?.role === "assistant";
+
   return (
-    <div className="flex min-h-[60vh] flex-1 flex-col rounded-xl border border-border bg-surface">
-      <div className="flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
-        {messages.length === 0 && <p className="text-sm text-muted">{t.empty}</p>}
-        {messages.map((m) => (
-          <div key={m.id} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
-            <div
-              className={`max-w-[85%] rounded-xl px-4 py-2.5 text-sm whitespace-pre-wrap ${
-                m.role === "user" ? "bg-accent text-accent-foreground" : "bg-background"
-              }`}
-            >
-              <span className="mb-1 block text-xs opacity-70">{m.role === "user" ? t.you : agentName}</span>
-              {m.parts.map((p, i) => {
-                if (p.type === "text") return <span key={i}>{p.text}</span>;
-                const tool = asToolPart(p);
-                return tool ? (
-                  <ToolCall
-                    key={tool.toolCallId}
-                    part={tool}
-                    t={t.tools}
-                    busy={busy}
-                    onDecide={(id, approved) => addToolApprovalResponse({ id, approved })}
-                  />
-                ) : null;
-              })}
+    <div className="flex h-[calc(100vh-11rem)] min-h-[28rem] flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-surface">
+      {/* Cabecera: con quién hablas y qué está haciendo */}
+      <header className="flex items-center gap-3 border-b border-border px-5 py-3">
+        <AgentAvatar agent={agent} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium leading-tight">{agent.name}</p>
+          <p className="truncate text-xs text-muted">
+            {busy ? (
+              <span className="text-accent">{writing ? t.writing : t.thinking}</span>
+            ) : (
+              <>
+                {agent.provider} · <span className="font-mono">{agent.model}</span>
+              </>
+            )}
+          </p>
+        </div>
+      </header>
+
+      <div
+        ref={listRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+        }}
+        className="flex-1 space-y-5 overflow-y-auto px-5 py-5"
+        aria-live="polite"
+      >
+        {messages.length === 0 && !initialPrompt && (
+          <div className="mx-auto flex max-w-lg flex-col items-center gap-3 py-8 text-center">
+            <AgentAvatar agent={agent} size="lg" />
+            <div>
+              <p className="text-lg font-semibold">{t.hello.replace("{name}", agent.name)}</p>
+              {agent.description && <p className="mt-1 text-sm text-muted">{agent.description}</p>}
+            </div>
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+              {t.suggestions.map((s) => (
+                <button key={s} type="button" onClick={() => send(s)} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs hover:border-accent hover:text-accent">
+                  <Sparkles aria-hidden className="h-3 w-3" />
+                  {s}
+                </button>
+              ))}
             </div>
           </div>
-        ))}
-        {status === "submitted" && <p className="text-sm text-muted">{t.thinking}</p>}
+        )}
+
+        {messages.map((m) => {
+          const mine = m.role === "user";
+          const text = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+          return (
+            <div key={m.id} className={`group flex gap-3 ${mine ? "flex-row-reverse" : ""}`}>
+              {!mine && <AgentAvatar agent={agent} size="sm" />}
+              <div className={`flex min-w-0 max-w-[85%] flex-col gap-1 ${mine ? "items-end" : "items-start"}`}>
+                <div className={`rounded-2xl px-4 py-2.5 ${mine ? "rounded-tr-sm bg-accent text-accent-foreground" : "rounded-tl-sm bg-background"}`}>
+                  {m.parts.map((p, i) => {
+                    if (p.type === "text") {
+                      return mine ? (
+                        <p key={i} className="whitespace-pre-wrap text-sm">
+                          {p.text}
+                        </p>
+                      ) : (
+                        <Markdown key={i} text={p.text} labels={mdLabels} />
+                      );
+                    }
+                    const tool = asToolPart(p);
+                    return tool ? (
+                      <ToolCall key={tool.toolCallId} part={tool} t={t.tools} busy={busy} onDecide={(id, approved) => addToolApprovalResponse({ id, approved })} />
+                    ) : null;
+                  })}
+                  {!mine && writing && m.id === last?.id && <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 bg-accent motion-safe:animate-pulse" aria-hidden />}
+                </div>
+                {!mine && text && !(writing && m.id === last?.id) && <CopyButton text={text} t={t} />}
+              </div>
+            </div>
+          );
+        })}
+
+        {status === "submitted" && (
+          <div className="flex gap-3">
+            <AgentAvatar agent={agent} size="sm" />
+            <div className="flex items-center gap-1 rounded-2xl rounded-tl-sm bg-background px-4 py-3" role="status" aria-label={t.thinking}>
+              {[0, 150, 300].map((d) => (
+                <span key={d} className="h-1.5 w-1.5 rounded-full bg-muted motion-safe:animate-bounce" style={{ animationDelay: `${d}ms` }} />
+              ))}
+            </div>
+          </div>
+        )}
         {code && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">
             {t.errors[code]}
           </p>
         )}
-        <div ref={bottomRef} />
       </div>
 
-      <form onSubmit={submit} className="flex items-end gap-2 border-t border-border p-3">
-        <label className="sr-only" htmlFor={inputId}>
-          {t.placeholder}
-        </label>
-        <textarea
-          id={inputId}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={onKeyDown}
-          rows={2}
-          maxLength={20_000}
-          placeholder={t.placeholder}
-          className="flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        />
-        {busy ? (
-          <button type="button" onClick={() => stop()} className="rounded-md border border-border px-4 py-2 text-sm font-medium">
-            {t.stop}
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!input.trim()}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground disabled:opacity-60"
-          >
-            {t.send}
-          </button>
-        )}
+      {/* Escribir */}
+      <form onSubmit={submit} className="border-t border-border p-3">
+        <div className="flex items-end gap-2 rounded-xl border border-border bg-background p-2 focus-within:ring-2 focus-within:ring-accent">
+          <label className="sr-only" htmlFor={inputId}>
+            {t.placeholder}
+          </label>
+          <textarea
+            id={inputId}
+            ref={textareaRef}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={onKeyDown}
+            rows={1}
+            maxLength={20_000}
+            placeholder={t.placeholderTo.replace("{name}", agent.name)}
+            className="max-h-[200px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none"
+          />
+          {busy ? (
+            <button type="button" onClick={() => stop()} aria-label={t.stop} title={t.stop} className="flex h-9 w-9 items-center justify-center rounded-lg border border-border hover:bg-surface">
+              <Square aria-hidden className="h-3.5 w-3.5 fill-current" />
+            </button>
+          ) : (
+            <button type="submit" disabled={!input.trim()} aria-label={t.send} title={t.send} className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-accent-foreground disabled:opacity-40">
+              <ArrowUp aria-hidden className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <p className="mt-1.5 px-1 text-[11px] text-muted">{t.keysHint}</p>
       </form>
     </div>
   );

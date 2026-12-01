@@ -14,6 +14,8 @@ import {
   planPrompt,
   planSchema,
   preview,
+  previewTail,
+  toolSummary,
   sanitizePlan,
   stepPrompt,
   summaryPrompt,
@@ -301,14 +303,19 @@ export async function handleStep(stepId: string) {
       onChunk: (chunk) => {
         if (chunk.type === "tool-call") {
           const needsApproval = requiresApproval(chunk.toolName);
-          void emit(t, "tool.called", { stepId: step.id, tool: chunk.toolName, needsApproval }, agent.id);
+          void emit(t, "tool.called", { stepId: step.id, tool: chunk.toolName, needsApproval, summary: toolSummary(chunk.input) }, agent.id);
           void emit(t, "agent.state", { state: needsApproval ? "waiting_approval" : "using_tool", detail: chunk.toolName }, agent.id);
         } else if (chunk.type === "text-delta") {
           textSoFar += chunk.text;
           const now = Date.now();
-          if (now - lastPreviewAt > 1500) {
+          // En vivo: cada ~1,2 s, el final de lo escrito (evento) y el texto completo en el paso (para el monitor).
+          if (now - lastPreviewAt > 1200) {
             lastPreviewAt = now;
-            void emit(t, "step.output", { stepId: step.id, preview: preview(textSoFar) }, agent.id);
+            void emit(t, "step.output", { stepId: step.id, preview: previewTail(textSoFar) }, agent.id);
+            void db
+              .update(taskStep)
+              .set({ output: textSoFar })
+              .where(and(eq(taskStep.id, step.id), eq(taskStep.status, "running")));
           }
         }
       },

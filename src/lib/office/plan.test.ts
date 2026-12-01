@@ -63,3 +63,22 @@ describe("transiciones de tarea", () => {
     expect(isTerminal("running")).toBe(false);
   });
 });
+
+describe("seguimiento en vivo", () => {
+  it("previewTail se queda con el final de un texto largo", async () => {
+    const { previewTail } = await import("./plan");
+    expect(previewTail("corto")).toBe("corto");
+    const long = "a".repeat(300) + "FIN";
+    const tail = previewTail(long, 20);
+    expect(tail.startsWith("…")).toBe(true);
+    expect(tail.endsWith("FIN")).toBe(true);
+    expect(tail.length).toBe(20);
+  });
+
+  it("toolSummary muestra el comando de bash o los datos resumidos", async () => {
+    const { toolSummary } = await import("./plan");
+    expect(toolSummary({ command: "ls -la" })).toBe("ls -la");
+    expect(toolSummary({ path: "a.txt" })).toBe('{"path":"a.txt"}');
+    expect(toolSummary(undefined)).toBe("{}");
+  });
+});

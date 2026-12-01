@@ -63,7 +63,7 @@ export type OfficeEventPayloads = {
   "step.status": { stepId: string; status: StepStatus };
   /** Fragmento corto de lo que produce un agente (para mostrar "está escribiendo…"); no es el resultado. */
   "step.output": { stepId: string; preview: string };
-  "tool.called": { stepId: string; tool: string; needsApproval: boolean };
+  "tool.called": { stepId: string; tool: string; needsApproval: boolean; summary?: string };
   "handoff": { fromAgentId: string; toAgentId: string; stepId: string };
 };
 export type OfficeEventType = keyof OfficeEventPayloads;

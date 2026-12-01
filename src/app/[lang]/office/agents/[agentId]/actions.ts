@@ -15,12 +15,13 @@ function parse(formData: FormData) {
 
 export async function newConversationAction(formData: FormData) {
   const { lang, agentId } = parse(formData);
+  const prompt = String(formData.get("prompt") ?? "").trim().slice(0, 4000);
   const ctx = await getOrgContext(await headers());
   if (!ctx) redirect(`/${lang}/login`);
   const agent = await getAgent(ctx.organizationId, agentId);
   if (!agent) redirect(`/${lang}/office`);
   const conversationId = await createConversation(ctx.organizationId, agent.id, ctx.userId);
-  redirect(`/${lang}/office/agents/${agent.id}/c/${conversationId}`);
+  redirect(`/${lang}/office/agents/${agent.id}/c/${conversationId}${prompt ? `?q=${encodeURIComponent(prompt)}` : ""}`);
 }
 
 export async function deleteAgentAction(formData: FormData) {

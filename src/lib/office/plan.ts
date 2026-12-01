@@ -89,3 +89,21 @@ export function preview(text: string, max = 160): string {
   const t = text.replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
+
+/** Lo último que se ha escrito (para seguir en vivo un texto que crece): "…final del texto". */
+export function previewTail(text: string, max = 160): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  return t.length > max ? `…${t.slice(t.length - (max - 1))}` : t;
+}
+
+/** Resumen corto de los datos con que se llama a una herramienta (el comando de bash, si lo hay). */
+export function toolSummary(input: unknown, max = 140): string {
+  if (input && typeof input === "object" && "command" in input && typeof (input as { command: unknown }).command === "string") {
+    return preview((input as { command: string }).command, max);
+  }
+  try {
+    return preview(JSON.stringify(input ?? {}), max);
+  } catch {
+    return "";
+  }
+}

@@ -1,6 +1,6 @@
 import "server-only";
 import type { Experimental_SandboxSession } from "@ai-sdk/provider-utils";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { task as taskTable, taskChange, team as teamTable } from "@/db/schema";
 import { serverEnv } from "@/env";
@@ -68,13 +68,28 @@ export async function prepareWorkspace(t: TaskRow, team: TeamRow): Promise<Prepa
   };
 }
 
-/** Guarda el estado del espacio de trabajo como diferencias respecto al commit base. */
+/**
+ * Guarda el estado del espacio de trabajo como diferencias respecto al commit base. Solo toca las filas que
+ * cambiaron (su `updatedAt` dice qué archivo se tocó el último: el monitor en vivo lo usa).
+ */
 export async function captureWorkspace(taskId: string, base: FileMap, session: Experimental_SandboxSession) {
   const changes = diffFiles(base, await readWorkspace(session));
   await db.transaction(async (tx) => {
-    await tx.delete(taskChange).where(eq(taskChange.taskId, taskId));
-    if (changes.length) {
-      await tx.insert(taskChange).values(changes.map((c) => ({ taskId, ...c, updatedAt: new Date() })));
+    const before = new Map(
+      (await tx.select({ path: taskChange.path, content: taskChange.content }).from(taskChange).where(eq(taskChange.taskId, taskId))).map(
+        (r) => [r.path, r.content],
+      ),
+    );
+    const keep = new Set(changes.map((c) => c.path));
+    const gone = [...before.keys()].filter((p) => !keep.has(p));
+    if (gone.length) await tx.delete(taskChange).where(and(eq(taskChange.taskId, taskId), inArray(taskChange.path, gone)));
+    const now = new Date();
+    for (const c of changes) {
+      if (before.has(c.path) && before.get(c.path) === c.content) continue;
+      await tx
+        .insert(taskChange)
+        .values({ taskId, ...c, updatedAt: now })
+        .onConflictDoUpdate({ target: [taskChange.taskId, taskChange.path], set: { content: c.content, baseContent: c.baseContent, updatedAt: now } });
     }
   });
   return changes.length;

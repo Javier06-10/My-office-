@@ -269,6 +269,10 @@ export async function handleStep(stepId: string) {
   const kit = await buildAgentToolkit(t.organizationId, agent, "Trabajas dentro de un equipo, en un paso de un plan.");
   let lastPreviewAt = 0;
   let textSoFar = "";
+  // Captura del espacio de trabajo tras cada herramienta (máx. una a la vez y cada ~2 s): así el monitor ve
+  // el archivo que se está escribiendo sin esperar a que acabe el paso.
+  let capturing: Promise<unknown> | null = null;
+  let lastCaptureAt = 0;
   try {
     // Equipo de código: espacio de trabajo en sandbox + herramienta bash (sin permiso: no sale del sandbox).
     if (team?.workspace) ws = await prepareWorkspace(t, team);
@@ -305,6 +309,11 @@ export async function handleStep(stepId: string) {
           const needsApproval = requiresApproval(chunk.toolName);
           void emit(t, "tool.called", { stepId: step.id, tool: chunk.toolName, needsApproval, summary: toolSummary(chunk.input) }, agent.id);
           void emit(t, "agent.state", { state: needsApproval ? "waiting_approval" : "using_tool", detail: chunk.toolName }, agent.id);
+        } else if (chunk.type === "tool-result" && ws && !capturing && Date.now() - lastCaptureAt > 2000) {
+          lastCaptureAt = Date.now();
+          capturing = captureWorkspace(t.id, ws.base, ws.sandbox.session)
+            .catch((err) => console.error("[orquestador] captura en vivo", { taskId: t.id, err }))
+            .finally(() => (capturing = null));
         } else if (chunk.type === "text-delta") {
           textSoFar += chunk.text;
           const now = Date.now();
@@ -321,6 +330,7 @@ export async function handleStep(stepId: string) {
       },
     });
 
+    if (capturing) await capturing;
     if (ws) await captureWorkspace(t.id, ws.base, ws.sandbox.session);
     const fresh = await loadTask(t.id);
     if (!fresh || fresh.status !== "running") return; // cancelada mientras trabajaba

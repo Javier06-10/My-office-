@@ -222,6 +222,14 @@ const en: Dictionary = {
     idle: "Not working on any task right now.",
     error: "Couldn't load its activity.",
     hint: "Click an agent to watch its screen live.",
+    tabScreen: "Screen",
+    tabFiles: "Files",
+    tabChat: "Talk",
+    noFiles: "No files created in this task yet.",
+    chatLoading: "Opening the conversation…",
+    chatError: "Couldn't open the conversation.",
+    chatHint: "It knows which task it's on: ask what it's doing or give it directions.",
+    openChat: "Open the full chat",
   },
   files: {
     title: "What the team created",
@@ -242,6 +250,8 @@ const en: Dictionary = {
     copied: "Copied",
     download: "Download",
     sandboxNote: "The preview runs isolated: the generated code can't reach your account or the app.",
+    working: "Working on",
+    followAgain: "follow the agent",
   },
   agentConfig: {
     title: "Model and instructions",

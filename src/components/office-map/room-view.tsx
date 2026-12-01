@@ -123,6 +123,7 @@ export function RoomView({ lang, snapshot, room, dict }: Props) {
           {/* Pantalla en vivo del agente seleccionado */}
           {selected && agents.some((a) => a.id === selected) && (
             <AgentMonitor
+              key={selected}
               lang={lang}
               agent={agents.find((a) => a.id === selected)!}
               state={visible[selected]}
@@ -130,6 +131,8 @@ export function RoomView({ lang, snapshot, room, dict }: Props) {
               onClose={() => setSelected(null)}
               t={dict.monitor}
               states={dict.task.agentState}
+              filesT={dict.files}
+              chatT={dict.chat}
             />
           )}
 

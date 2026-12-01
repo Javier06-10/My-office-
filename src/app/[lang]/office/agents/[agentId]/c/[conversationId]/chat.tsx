@@ -20,6 +20,8 @@ type Props = {
   initialMessages: UIMessage[];
   /** Primer mensaje que llega desde la portada del agente (?q=): se envía solo al abrir. */
   initialPrompt?: string;
+  /** Dentro de otro panel (la sala): más bajo y sin cabecera propia. */
+  compact?: boolean;
   t: Dictionary["chat"];
 };
 
@@ -61,7 +63,7 @@ function CopyButton({ text, t }: { text: string; t: Dictionary["chat"] }) {
   );
 }
 
-export function Chat({ conversationId, agent, initialMessages, initialPrompt, t }: Props) {
+export function Chat({ conversationId, agent, initialMessages, initialPrompt, compact = false, t }: Props) {
   const [input, setInput] = useState("");
   const inputId = useId();
   const listRef = useRef<HTMLDivElement>(null);
@@ -73,7 +75,10 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, t 
     id: conversationId,
     messages: initialMessages,
     // Refresca los Server Components (título y orden de la barra lateral) sin perder el estado del chat.
-    onFinish: () => router.refresh(),
+    // En la sala no hace falta (y recargaría el plano): el chat ya tiene su estado.
+    onFinish: () => {
+      if (!compact) router.refresh();
+    },
     // Cuando se responden todas las aprobaciones pendientes, se reanuda solo.
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
     transport: new DefaultChatTransport({
@@ -146,9 +151,15 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, t 
   const writing = status === "streaming" && last?.role === "assistant";
 
   return (
-    <div className="flex h-[calc(100vh-11rem)] min-h-[28rem] flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-surface">
+    <div
+      className={
+        compact
+          ? "flex h-[30rem] flex-col overflow-hidden rounded-xl border border-border bg-surface"
+          : "flex h-[calc(100vh-11rem)] min-h-[28rem] flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-surface"
+      }
+    >
       {/* Cabecera: con quién hablas y qué está haciendo */}
-      <header className="flex items-center gap-3 border-b border-border px-5 py-3">
+      <header className={`flex items-center gap-3 border-b border-border px-5 py-3 ${compact ? "hidden" : ""}`}>
         <AgentAvatar agent={agent} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium leading-tight">{agent.name}</p>

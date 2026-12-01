@@ -1,23 +1,34 @@
 "use client";
 
-import { ArrowRight, Terminal, Wrench, X } from "lucide-react";
+import type { UIMessage } from "ai";
+import { ArrowRight, FileCode2, MessageSquare, Terminal, Wrench, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { openAgentChatAction } from "@/app/[lang]/office/actions";
+import { Chat } from "@/app/[lang]/office/agents/[agentId]/c/[conversationId]/chat";
+import { TaskFiles } from "@/components/task-files";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import type { AgentState, OfficeEvent } from "@/lib/office/events";
 import type { OfficeAgent } from "@/lib/office/snapshot";
+import { PROVIDER_LABELS, type ProviderId } from "@/lib/providers/catalog";
+import type { TaskFile } from "@/lib/workspace/preview";
 
 type Live = {
   step: { id: string; title: string; status: string; text: string; startedAt: string | null; finishedAt: string | null } | null;
   task?: { id: string; title: string; teamId: string };
+  files?: TaskFile[];
+  current?: string | null;
+  source?: "workspace" | "answers";
 };
+type Tab = "screen" | "files" | "chat";
 
 const WORKING: AgentState[] = ["thinking", "using_tool", "waiting_approval"];
 
 /**
- * "Pantalla" del agente en vivo: el texto que va escribiendo en su paso (se consulta cada segundo y medio
- * mientras trabaja) y las herramientas que usa, con su comando. Al terminar se queda con lo último que hizo.
+ * "Pantalla" del agente en vivo, con tres pestañas: lo que va escribiendo en su paso y las herramientas que usa
+ * (se consulta cada segundo y medio mientras trabaja), los archivos de la tarea con vista previa (siguiendo el
+ * que está tocando) y un chat para hablar con él, que sabe en qué tarea está.
  */
 export function AgentMonitor({
   lang,
@@ -27,6 +38,8 @@ export function AgentMonitor({
   onClose,
   t,
   states,
+  filesT,
+  chatT,
 }: {
   lang: Locale;
   agent: OfficeAgent;
@@ -35,7 +48,11 @@ export function AgentMonitor({
   onClose: () => void;
   t: Dictionary["monitor"];
   states: Dictionary["task"]["agentState"];
+  filesT: Dictionary["files"];
+  chatT: Dictionary["chat"];
 }) {
+  const [tab, setTab] = useState<Tab>("screen");
+  const [chat, setChat] = useState<{ conversationId: string; messages: UIMessage[] } | "loading" | "error" | null>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [failed, setFailed] = useState(false);
   const screen = useRef<HTMLPreElement>(null);
@@ -67,6 +84,18 @@ export function AgentMonitor({
       if (id) clearInterval(id);
     };
   }, [agent.id, working, lastOutput]);
+
+  // La conversación se abre la primera vez que se entra en la pestaña de hablar. (Cada agente tiene su propio
+  // monitor: la sala lo monta con key={agente}, así nada se arrastra de uno a otro.)
+  const selectTab = (next: Tab) => {
+    setTab(next);
+    if (next === "chat" && (chat === null || chat === "error")) {
+      setChat("loading");
+      openAgentChatAction(agent.id)
+        .then((r) => setChat(r ?? "error"))
+        .catch(() => setChat("error"));
+    }
+  };
 
   // Al elegir un agente, la pantalla aparece debajo del plano: se trae a la vista.
   useEffect(() => {
@@ -121,7 +150,70 @@ export function AgentMonitor({
 
       {live?.task && <p className="-mt-1 text-sm">{live.task.title}</p>}
 
-      <div className="grid gap-3 lg:grid-cols-[1fr_16rem]">
+      <div role="tablist" aria-label={t.title.replace("{name}", agent.name)} className="flex w-fit gap-1 rounded-lg border border-border p-1 text-sm">
+        {(
+          [
+            ["screen", Terminal, t.tabScreen],
+            ["files", FileCode2, `${t.tabFiles}${live?.files?.length ?? 0 ? ` (${live?.files?.length ?? 0})` : ""}`],
+            ["chat", MessageSquare, t.tabChat],
+          ] as const
+        ).map(([key, Icon, label]) => (
+          <button
+            key={key}
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => selectTab(key)}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 ${tab === key ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
+          >
+            <Icon aria-hidden className="h-4 w-4" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "files" &&
+        (live?.files?.length ? (
+          <TaskFiles files={live.files} source={live.source ?? "answers"} current={working ? live.current : null} t={filesT} embedded />
+        ) : (
+          <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted">{t.noFiles}</p>
+        ))}
+
+      {tab === "chat" && (
+        <div className="flex flex-col gap-2">
+          <p className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+            {t.chatHint}
+            {chat && typeof chat === "object" && (
+              <Link href={`/${lang}/office/agents/${agent.id}/c/${chat.conversationId}`} className="underline">
+                {t.openChat}
+              </Link>
+            )}
+          </p>
+          {chat === "loading" || chat === null ? (
+            <p className="text-sm text-muted">{t.chatLoading}</p>
+          ) : chat === "error" ? (
+            <p role="alert" className="text-sm text-danger">
+              {t.chatError}
+            </p>
+          ) : (
+            <Chat
+              key={chat.conversationId}
+              conversationId={chat.conversationId}
+              initialMessages={chat.messages}
+              agent={{
+                name: agent.name,
+                color: agent.appearance.color,
+                model: agent.model,
+                provider: PROVIDER_LABELS[agent.provider as ProviderId] ?? agent.provider,
+                description: agent.roles.join(", "),
+              }}
+              compact
+              t={chatT}
+            />
+          )}
+        </div>
+      )}
+
+      <div className={`grid gap-3 lg:grid-cols-[1fr_16rem] ${tab === "screen" ? "" : "hidden"}`}>
         <pre
           ref={screen}
           onScroll={(e) => {

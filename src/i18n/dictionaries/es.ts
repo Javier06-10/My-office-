@@ -225,6 +225,14 @@ const es = {
     idle: "Ahora no está trabajando en ninguna tarea.",
     error: "No se pudo cargar su actividad.",
     hint: "Haz clic en un agente para ver su pantalla en vivo.",
+    tabScreen: "Pantalla",
+    tabFiles: "Archivos",
+    tabChat: "Hablar",
+    noFiles: "Todavía no ha creado archivos en esta tarea.",
+    chatLoading: "Abriendo la conversación…",
+    chatError: "No se pudo abrir la conversación.",
+    chatHint: "Sabe en qué tarea está: pregúntale qué hace o dale indicaciones.",
+    openChat: "Abrir el chat completo",
   },
   files: {
     title: "Lo que ha creado el equipo",
@@ -245,6 +253,8 @@ const es = {
     copied: "Copiado",
     download: "Descargar",
     sandboxNote: "La vista previa corre aislada: el código generado no puede acceder a tu cuenta ni a la app.",
+    working: "Trabajando en",
+    followAgain: "seguir al agente",
   },
   agentConfig: {
     title: "Modelo e instrucciones",

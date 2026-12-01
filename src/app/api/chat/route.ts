@@ -22,6 +22,7 @@ import { applyApprovals, denyPending, pendingApprovalIds } from "@/lib/chat/appr
 import { isToolCallError, toolErrorText } from "@/lib/chat/run-turn";
 import { getOrgContext } from "@/lib/org-context";
 import { getLanguageModel, MissingCredentialError } from "@/lib/providers";
+import { agentWork, workContextInstructions } from "@/lib/office/agent-live";
 
 /** Cuántos mensajes previos se envían al modelo como contexto. */
 const HISTORY_LIMIT = 50;
@@ -100,7 +101,10 @@ export async function POST(req: Request) {
 
   // --- Herramientas: skills (load_skill) + servidores MCP del agente ---
   const kit = await buildAgentToolkit(ctx.organizationId, agent);
-  const { tools, instructions } = kit;
+  const { tools } = kit;
+  // Si el agente está (o acaba de estar) en una tarea, sabe de qué va para poder contarlo.
+  const work = workContextInstructions(await agentWork(ctx.organizationId, agent.id));
+  const instructions = [kit.instructions, work].filter(Boolean).join("\n\n");
 
   try {
     const hasTools = Object.keys(tools).length > 0;

@@ -1,4 +1,4 @@
-import { Building, Crown, DoorOpen, Plus, UserX } from "lucide-react";
+import { Building, Crown, DoorOpen, Gavel, Plus, UserX } from "lucide-react";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -9,6 +9,7 @@ import { getDictionary, getLocale } from "@/i18n/dictionaries";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { listAgents } from "@/lib/agents";
 import { auth } from "@/lib/auth";
+import { getPresident } from "@/lib/board";
 import { resolveAppearance, resolveRoomColor } from "@/lib/office/appearance";
 import { isTeamCategory } from "@/lib/office/categories";
 import { listDepartments } from "@/lib/office/teams";
@@ -57,15 +58,16 @@ const BRANCH =
 async function OrgChart({ lang, dict }: { lang: Locale; dict: Dictionary }) {
   const t = dict.org;
   const ctx = await requireOrg(lang);
-  const [org, departments, teams, agents] = await Promise.all([
+  const [org, departments, teams, agents, president] = await Promise.all([
     auth.api.getFullOrganization({ headers: await headers() }),
     listDepartments(ctx.organizationId),
     teamsOverview(ctx.organizationId),
     listAgents(ctx.organizationId),
+    getPresident(ctx.organizationId),
   ]);
   const manager = canManage(ctx);
   const inTeams = new Set(teams.flatMap((tm) => tm.members.map((m) => m.id)));
-  const unassigned = agents.filter((a) => !inTeams.has(a.id));
+  const unassigned = agents.filter((a) => !inTeams.has(a.id) && a.id !== president?.id);
   const count = (n: number, one: string, many: string) => (n === 1 ? one : many.replace("{n}", String(n)));
 
   return (
@@ -106,6 +108,30 @@ async function OrgChart({ lang, dict }: { lang: Locale; dict: Dictionary }) {
               </p>
             </div>
           </div>
+
+          {/* Presidencia: debajo de la empresa y por encima de los departamentos */}
+          <div className="h-8 border-l-2 border-border" aria-hidden />
+          <Link
+            href={`/${lang}/office/meetings`}
+            className="group flex items-center gap-3 rounded-2xl border-2 border-[#fde68a] bg-surface px-4 py-3 shadow-sm transition-colors hover:border-[#f59e0b]"
+          >
+            {president ? (
+              <Avatar name={president.name} color={resolveAppearance(president.id, president.appearance).color} size="md" />
+            ) : (
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#fef3c7] text-[#b45309]" aria-hidden>
+                <Crown className="h-4 w-4" />
+              </span>
+            )}
+            <div>
+              <p className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-[#b45309]">
+                <Crown aria-hidden className="h-3 w-3" /> {dict.meetings.president}
+              </p>
+              <p className="font-semibold leading-tight">{president?.name ?? dict.meetings.noPresident}</p>
+              <p className="flex items-center gap-1 text-xs text-muted group-hover:text-foreground">
+                <Gavel aria-hidden className="h-3 w-3" /> {dict.meetings.nav}
+              </p>
+            </div>
+          </Link>
 
           {departments.length > 0 && (
             <>

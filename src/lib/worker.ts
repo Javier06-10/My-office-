@@ -1,6 +1,7 @@
 import "server-only";
 import { claimNext, completeJob, failJob, type JobType } from "./queue";
 import { handleFinalize, handlePlan, handleStep } from "./office/orchestrator";
+import { handleMeetingReply, handleMeetingRun } from "./board";
 
 const IDLE_POLL_MS = 1000;
 
@@ -8,6 +9,8 @@ const handlers: Record<JobType, (payload: Record<string, unknown>) => Promise<vo
   "task.plan": (p) => handlePlan(String(p.taskId)),
   "task.step": (p) => handleStep(String(p.stepId)),
   "task.finalize": (p) => handleFinalize(String(p.taskId)),
+  "meeting.run": (p) => handleMeetingRun(String(p.meetingId)),
+  "meeting.reply": (p) => handleMeetingReply(String(p.meetingId)),
 };
 
 const g = globalThis as unknown as { __myoficinaWorker?: { stop: () => void } };

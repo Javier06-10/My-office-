@@ -1,5 +1,6 @@
 /** Tablas propias de MyOficina (dominio). Las de autenticación viven en `auth-schema.ts`. */
 import {
+  type AnyPgColumn,
   bigserial,
   index,
   boolean,
@@ -29,6 +30,8 @@ export const office = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     slug: text("slug").notNull(),
+    /** Agente presidente de la organización: modera las juntas de decisión. */
+    presidentAgentId: text("president_agent_id").references((): AnyPgColumn => agent.id, { onDelete: "set null" }),
     ...timestamps,
   },
   (t) => [
@@ -401,4 +404,69 @@ export const taskChange = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.taskId, t.path] })],
+);
+
+/**
+ * Junta de decisión: el presidente reúne a los equipos elegidos sobre un tema, cada miembro opina por turnos y
+ * el presidente resume y propone una decisión con tareas. El usuario puede intervenir y decide al final.
+ * Estados: running (en curso) → awaiting_decision → closed; o failed / cancelled.
+ */
+export const boardMeeting = pgTable(
+  "board_meeting",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    brief: text("brief").notNull(),
+    status: text("status").notNull().default("running"),
+    presidentAgentId: text("president_agent_id").references(() => agent.id, { onDelete: "set null" }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    /** Recomendación del presidente (texto) y tareas propuestas por equipo (JSON). */
+    recommendation: text("recommendation"),
+    proposals: jsonb("proposals"),
+    /** Decisión aprobada por el usuario y tareas creadas (acta). */
+    decision: text("decision"),
+    createdTasks: jsonb("created_tasks"),
+    error: text("error"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("board_meeting_organization_id_idx").on(t.organizationId), index("board_meeting_president_agent_id_idx").on(t.presidentAgentId)],
+);
+
+export const boardMeetingTeam = pgTable(
+  "board_meeting_team",
+  {
+    meetingId: text("meeting_id")
+      .notNull()
+      .references(() => boardMeeting.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.meetingId, t.teamId] }), index("board_meeting_team_team_id_idx").on(t.teamId)],
+);
+
+/** Intervenciones de la junta: presidente, agentes y usuario (con el texto en vivo mientras se escribe). */
+export const boardMeetingMessage = pgTable(
+  "board_meeting_message",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    meetingId: text("meeting_id")
+      .notNull()
+      .references(() => boardMeeting.id, { onDelete: "cascade" }),
+    /** president | agent | user */
+    role: text("role").notNull(),
+    agentId: text("agent_id").references(() => agent.id, { onDelete: "set null" }),
+    teamId: text("team_id").references(() => team.id, { onDelete: "set null" }),
+    /** opening | opinion | synthesis | reply | user */
+    phase: text("phase").notNull(),
+    content: text("content").notNull().default(""),
+    /** streaming | done | failed */
+    status: text("status").notNull().default("done"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("board_meeting_message_meeting_id_idx").on(t.meetingId, t.id), index("board_meeting_message_agent_id_idx").on(t.agentId)],
 );

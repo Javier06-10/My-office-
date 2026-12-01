@@ -50,6 +50,8 @@ async function drain() {
     "task.plan": (p: Record<string, unknown>) => m.orch.handlePlan(String(p.taskId)),
     "task.step": (p: Record<string, unknown>) => m.orch.handleStep(String(p.stepId)),
     "task.finalize": (p: Record<string, unknown>) => m.orch.handleFinalize(String(p.taskId)),
+    "meeting.run": async () => {},
+    "meeting.reply": async () => {},
   };
   for (let i = 0; i < 50; i++) {
     const job = await m.queue.claimNext();

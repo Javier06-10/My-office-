@@ -78,6 +78,13 @@
       "when": 1796057588329,
       "tag": "0010_area_agente",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796147162596,
+      "tag": "0011_juntas",
+      "breakpoints": true
     }
   ]
 }

@@ -13,7 +13,7 @@ import { job } from "@/db/schema";
  */
 export const LOCK_TIMEOUT_MINUTES = 15;
 
-export type JobType = "task.plan" | "task.step" | "task.finalize";
+export type JobType = "task.plan" | "task.step" | "task.finalize" | "meeting.run" | "meeting.reply";
 export type QueuedJob = { id: string; type: JobType; payload: Record<string, unknown>; attempts: number };
 
 export async function enqueue(type: JobType, payload: Record<string, unknown>) {

@@ -11,6 +11,7 @@ export async function OfficeHeader() {
   const items: NavItem[] = [
     { href: `/${lang}/office`, label: o.title, icon: "office" },
     { href: `/${lang}/office/org`, label: dict.org.nav, icon: "org" },
+    { href: `/${lang}/office/meetings`, label: dict.meetings.nav, icon: "meetings" },
     { href: `/${lang}/office/teams`, label: o.teams, icon: "teams" },
     { href: `/${lang}/office/settings/providers`, label: o.providers, icon: "providers" },
     { href: `/${lang}/office/settings/skills`, label: o.skills, icon: "skills" },

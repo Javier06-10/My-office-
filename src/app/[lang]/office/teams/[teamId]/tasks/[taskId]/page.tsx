@@ -15,6 +15,8 @@ import { getTask, taskSteps } from "@/lib/office/teams";
 import { requireOrg } from "@/lib/session";
 import { approvePlanAction, cancelTaskAction, openPullRequestAction } from "../../../actions";
 import { ChangesView } from "@/components/changes-view";
+import { TaskFiles } from "@/components/task-files";
+import { extractCodeFiles } from "@/lib/workspace/preview";
 import { getTeam } from "@/lib/office/teams";
 import { taskChanges } from "@/lib/workspace";
 import { LiveActivity, StepApprovals } from "./live";
@@ -24,7 +26,7 @@ export default async function TaskPage({ params, searchParams }: PageProps<"/[la
   return (
     <>
       <OfficeHeader />
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-6 py-10">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-10">
         <Suspense fallback={<p className="text-muted">{dict.common.loading}</p>}>
           <Content lang={lang} dict={dict} params={params} searchParams={searchParams} />
         </Suspense>
@@ -57,6 +59,11 @@ async function Content({
   ]);
   const prError = typeof q.prError === "string" && q.prError in dict.changes.prErrors ? (q.prError as keyof Dictionary["changes"]["prErrors"]) : null;
   const agentNames = Object.fromEntries(agents.map((a) => [a.id, a.name]));
+  // Archivos para la vista previa: los del espacio de trabajo o, si no hay, el código de las respuestas.
+  const workspaceFiles = changes.filter((c) => c.content !== null).map((c) => ({ path: c.path, content: c.content! }));
+  const files = workspaceFiles.length
+    ? workspaceFiles
+    : extractCodeFiles([...steps.map((s) => s.output ?? ""), task.result ?? ""]);
   const t = dict.task;
   const status = task.status as TaskStatus;
   const hidden = (
@@ -145,6 +152,8 @@ async function Content({
           )}
         </section>
       )}
+
+      {files.length > 0 && <TaskFiles files={files} source={workspaceFiles.length ? "workspace" : "answers"} t={dict.files} />}
 
       {task.result && (
         <section className="rounded-xl border border-accent bg-surface p-4">

@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { agent, organization, team, teamMember } from "@/db/schema";
 import es from "@/i18n/dictionaries/es";
 import { getPresident } from "@/lib/board";
+import { PRESETS } from "@/lib/providers/params";
 import { buildAgentPrompt, type AgentProfile } from "./agent-prompts";
 
 /** Perfil de cada agente de la organización: su primer equipo (rol, área, liderazgo, código) y la empresa. */
@@ -66,4 +67,20 @@ export async function applySuggestedPrompts(organizationId: string, opts: { only
       .where(and(eq(agent.organizationId, organizationId), eq(agent.id, p.agent.id)));
   }
   return list.length;
+}
+
+/**
+ * Aplica un preajuste de parámetros (Preciso, Equilibrado, Máximo rendimiento) a todos los agentes de la
+ * organización, Presidencia incluida. A los de Anthropic no se les pone temperatura: Sonnet/Opus 5.5 la ignoran.
+ */
+export async function applyPresetToAll(organizationId: string, key: keyof typeof PRESETS) {
+  const preset = PRESETS[key];
+  const agents = await db.select({ id: agent.id, provider: agent.provider }).from(agent).where(eq(agent.organizationId, organizationId));
+  for (const a of agents) {
+    await db
+      .update(agent)
+      .set({ params: preset.params, temperature: a.provider === "anthropic" ? null : preset.temperature, updatedAt: new Date() })
+      .where(and(eq(agent.organizationId, organizationId), eq(agent.id, a.id)));
+  }
+  return agents.length;
 }

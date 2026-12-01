@@ -1,16 +1,16 @@
 "use client";
 
-import { Loader2, Wand2 } from "lucide-react";
+import { Gauge, Loader2, Wand2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
-import { applyPromptsAction } from "./actions";
+import { applyPresetAction, applyPromptsAction } from "./actions";
 
 /** Escribe instrucciones completas a los agentes: solo a los que no tienen, o a todos. */
 export function PromptsCard({ lang, t }: { lang: Locale; t: Dictionary["teams"] }) {
   const router = useRouter();
-  const [busy, setBusy] = useState<"empty" | "all" | null>(null);
+  const [busy, setBusy] = useState<"empty" | "all" | "precise" | "balanced" | "max" | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState(false);
 
@@ -24,6 +24,19 @@ export function PromptsCard({ lang, t }: { lang: Locale; t: Dictionary["teams"] 
     if (n === null) setError(true);
     else {
       setResult(t.promptsDone.replace("{n}", String(n)));
+      router.refresh();
+    }
+  }
+
+  async function preset(key: "precise" | "balanced" | "max") {
+    setBusy(key);
+    setError(false);
+    setResult(null);
+    const n = await applyPresetAction({ lang, preset: key }).catch(() => null);
+    setBusy(null);
+    if (n === null) setError(true);
+    else {
+      setResult(t.presetsDone.replace("{preset}", t.presetNames[key]).replace("{n}", String(n)));
       router.refresh();
     }
   }
@@ -56,6 +69,22 @@ export function PromptsCard({ lang, t }: { lang: Locale; t: Dictionary["teams"] 
           {busy === "all" && <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />}
           {t.promptsAll}
         </button>
+      </div>
+      <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+        <div className="max-w-2xl">
+          <h3 className="flex items-center gap-2 text-sm font-medium">
+            <Gauge aria-hidden className="h-4 w-4 text-accent" /> {t.presetsTitle}
+          </h3>
+          <p className="mt-0.5 text-xs text-muted">{t.presetsHint}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {(["precise", "balanced", "max"] as const).map((key) => (
+            <button key={key} type="button" onClick={() => preset(key)} disabled={busy !== null} className={btn}>
+              {busy === key && <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />}
+              {t.presetNames[key]}
+            </button>
+          ))}
+        </div>
       </div>
     </section>
   );

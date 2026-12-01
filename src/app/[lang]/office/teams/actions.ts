@@ -28,7 +28,7 @@ import { listUserInstallationRepos, listUserInstallations, saveInstallation, use
 import { createProgrammingDepartment } from "@/lib/office/templates";
 import { setTeamAutonomy } from "@/lib/office/room";
 import { isTeamCategory } from "@/lib/office/categories";
-import { applySuggestedPrompts } from "@/lib/office/agent-prompts-server";
+import { applyPresetToAll, applySuggestedPrompts } from "@/lib/office/agent-prompts-server";
 import { availableProviders } from "@/lib/providers";
 import { isProvider, isValidModelId } from "@/lib/providers/catalog";
 import { openTaskPullRequest } from "@/lib/workspace";
@@ -401,6 +401,17 @@ export async function applyPromptsAction(data: { lang: string; onlyEmpty: boolea
   const ctx = await managerCtx();
   if (!ctx) return null;
   const count = await applySuggestedPrompts(ctx.organizationId, { onlyEmpty: parsed.data.onlyEmpty });
+  revalidatePath(`/${parsed.data.lang}/office`, "layout");
+  return count;
+}
+
+/** Aplica un preajuste de parámetros a todos los agentes. Dueño/admin. */
+export async function applyPresetAction(data: { lang: string; preset: "precise" | "balanced" | "max" }): Promise<number | null> {
+  const parsed = z.object({ lang, preset: z.enum(["precise", "balanced", "max"]) }).safeParse(data);
+  if (!parsed.success) return null;
+  const ctx = await managerCtx();
+  if (!ctx) return null;
+  const count = await applyPresetToAll(ctx.organizationId, parsed.data.preset);
   revalidatePath(`/${parsed.data.lang}/office`, "layout");
   return count;
 }

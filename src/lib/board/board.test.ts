@@ -129,6 +129,17 @@ describe("juntas de decisión", { timeout: 30_000 }, () => {
     expect((await m.board.getPresident(ORG))!.systemPrompt).toBe(before.systemPrompt);
   });
 
+  it("preajuste para todos los agentes (Presidencia incluida)", async () => {
+    const { eq } = await import("drizzle-orm");
+    const { applyPresetToAll } = await import("@/lib/office/agent-prompts-server");
+    expect(await applyPresetToAll(ORG, "precise")).toBe(3);
+    const rows = await m.db.select().from(m.schema.agent).where(eq(m.schema.agent.organizationId, ORG));
+    expect(rows.every((r) => (r.params as { effort?: string }).effort === "high")).toBe(true);
+    // Los de demo sí llevan la temperatura del preajuste (solo Anthropic la omite).
+    expect(rows.every((r) => r.temperature === 0.2)).toBe(true);
+    await applyPresetToAll(ORG, "balanced");
+  });
+
   it("no se ven juntas de otra organización", async () => {
     const [any] = await m.board.listMeetings(ORG);
     expect(await m.board.meetingView("otra-org", any.id)).toBeNull();

@@ -23,6 +23,7 @@ import { isToolCallError, toolErrorText } from "@/lib/chat/run-turn";
 import { getOrgContext } from "@/lib/org-context";
 import { getLanguageModel, MissingCredentialError } from "@/lib/providers";
 import { agentWork, workContextInstructions } from "@/lib/office/agent-live";
+import { assignableTeams, PROPOSE_TASK, proposalInstructions, proposeTaskTool } from "@/lib/chat/task-proposal";
 
 /** Cuántos mensajes previos se envían al modelo como contexto. */
 const HISTORY_LIMIT = 50;
@@ -101,10 +102,11 @@ export async function POST(req: Request) {
 
   // --- Herramientas: skills (load_skill) + servidores MCP del agente ---
   const kit = await buildAgentToolkit(ctx.organizationId, agent);
-  const { tools } = kit;
-  // Si el agente está (o acaba de estar) en una tarea, sabe de qué va para poder contarlo.
-  const work = workContextInstructions(await agentWork(ctx.organizationId, agent.id));
-  const instructions = [kit.instructions, work].filter(Boolean).join("\n\n");
+  // Si el agente está (o acaba de estar) en una tarea, sabe de qué va para poder contarlo. Y conoce los
+  // equipos: puede proponer convertir la charla en una tarea (propose_task no crea nada: lo confirma el usuario).
+  const [work, teams] = await Promise.all([agentWork(ctx.organizationId, agent.id), assignableTeams(ctx.organizationId)]);
+  const tools = teams.length ? { ...kit.tools, [PROPOSE_TASK]: proposeTaskTool(teams) } : kit.tools;
+  const instructions = [kit.instructions, workContextInstructions(work), proposalInstructions(teams)].filter(Boolean).join("\n\n");
 
   try {
     const hasTools = Object.keys(tools).length > 0;
@@ -119,7 +121,7 @@ export async function POST(req: Request) {
             tools,
             stopWhen: isStepCount(MAX_STEPS),
             toolApproval: ({ toolCall }) =>
-              kit.requiresApproval(toolCall.toolName) ? { type: "user-approval" as const } : "not-applicable",
+              toolCall.toolName !== PROPOSE_TASK && kit.requiresApproval(toolCall.toolName) ? { type: "user-approval" as const } : "not-applicable",
             experimental_toolApprovalSecret: approvalSecret(),
           }
         : {}),

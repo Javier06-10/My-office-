@@ -133,6 +133,7 @@ export function RoomView({ lang, snapshot, room, dict }: Props) {
               states={dict.task.agentState}
               filesT={dict.files}
               chatT={dict.chat}
+              proposalT={dict.taskProposal}
             />
           )}
 

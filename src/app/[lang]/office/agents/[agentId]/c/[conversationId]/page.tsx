@@ -61,6 +61,7 @@ async function Content({
           initialMessages={initialMessages}
           initialPrompt={initialPrompt}
           t={dict.chat}
+          tp={dict.taskProposal}
         />
       )}
     </AgentShell>

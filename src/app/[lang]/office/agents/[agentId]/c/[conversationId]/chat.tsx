@@ -2,7 +2,9 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from "ai";
-import { ArrowUp, Check, Copy, Sparkles, Square } from "lucide-react";
+import { ArrowUp, Check, ClipboardList, Copy, Loader2, Sparkles, Square } from "lucide-react";
+import { draftTaskFromChatAction } from "@/app/[lang]/office/actions";
+import { TaskProposalCard, type ProposalView } from "@/components/task-proposal-card";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Markdown } from "@/components/markdown";
@@ -23,6 +25,7 @@ type Props = {
   /** Dentro de otro panel (la sala): más bajo y sin cabecera propia. */
   compact?: boolean;
   t: Dictionary["chat"];
+  tp: Dictionary["taskProposal"];
 };
 
 type ErrorCode = keyof Dictionary["chat"]["errors"];
@@ -63,7 +66,7 @@ function CopyButton({ text, t }: { text: string; t: Dictionary["chat"] }) {
   );
 }
 
-export function Chat({ conversationId, agent, initialMessages, initialPrompt, compact = false, t }: Props) {
+export function Chat({ conversationId, agent, initialMessages, initialPrompt, compact = false, t, tp }: Props) {
   const [input, setInput] = useState("");
   const inputId = useId();
   const listRef = useRef<HTMLDivElement>(null);
@@ -71,6 +74,14 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
   const stick = useRef(true);
   const router = useRouter();
   const pathname = usePathname();
+  const lang = pathname.split("/")[1] ?? "es";
+  // "Pasar a tarea": borrador que redacta el agente a partir de la conversación.
+  const [draft, setDraft] = useState<ProposalView | "loading" | "error" | null>(null);
+  async function makeDraft() {
+    setDraft("loading");
+    const res = await draftTaskFromChatAction(conversationId).catch(() => null);
+    setDraft(res ?? "error");
+  }
   const { messages, sendMessage, status, stop, error, addToolApprovalResponse } = useChat({
     id: conversationId,
     messages: initialMessages,
@@ -221,6 +232,16 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
                       );
                     }
                     const tool = asToolPart(p);
+                    // Propuesta del agente de convertir la charla en tarea: tarjeta para confirmarla.
+                    if (tool?.toolName === "propose_task") {
+                      return tool.state === "output-available" && tool.output ? (
+                        <TaskProposalCard key={tool.toolCallId} proposal={tool.output as ProposalView} lang={lang} t={tp} storageKey={tool.toolCallId} />
+                      ) : (
+                        <p key={tool.toolCallId} className="flex items-center gap-1.5 text-xs text-muted">
+                          <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" /> {tp.preparing}
+                        </p>
+                      );
+                    }
                     return tool ? (
                       <ToolCall key={tool.toolCallId} part={tool} t={t.tools} busy={busy} onDecide={(id, approved) => addToolApprovalResponse({ id, approved })} />
                     ) : null;
@@ -250,6 +271,26 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
         )}
       </div>
 
+      {/* Borrador de tarea (Pasar a tarea) */}
+      {draft !== null && (
+        <div className="max-h-[60%] overflow-y-auto border-t border-border bg-background/60 p-3">
+          {draft === "loading" ? (
+            <p className="flex items-center gap-2 text-sm text-muted">
+              <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> {tp.drafting}
+            </p>
+          ) : draft === "error" ? (
+            <p role="alert" className="flex items-center justify-between gap-2 text-sm text-danger">
+              {tp.draftError}
+              <button type="button" onClick={() => setDraft(null)} className="text-xs underline">
+                {tp.close}
+              </button>
+            </p>
+          ) : (
+            <TaskProposalCard proposal={draft} lang={lang} t={tp} onClose={() => setDraft(null)} />
+          )}
+        </div>
+      )}
+
       {/* Escribir */}
       <form onSubmit={submit} className="border-t border-border p-3">
         <div className="flex items-end gap-2 rounded-xl border border-border bg-background p-2 focus-within:ring-2 focus-within:ring-accent">
@@ -277,7 +318,19 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
             </button>
           )}
         </div>
-        <p className="mt-1.5 px-1 text-[11px] text-muted">{t.keysHint}</p>
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
+          <p className="text-[11px] text-muted">{t.keysHint}</p>
+          <button
+            type="button"
+            onClick={makeDraft}
+            disabled={messages.length === 0 || busy || draft === "loading"}
+            title={tp.toTaskHint}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:border-accent hover:text-accent disabled:opacity-40"
+          >
+            <ClipboardList aria-hidden className="h-3.5 w-3.5" />
+            {tp.toTask}
+          </button>
+        </div>
       </form>
     </div>
   );

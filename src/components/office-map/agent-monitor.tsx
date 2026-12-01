@@ -40,6 +40,7 @@ export function AgentMonitor({
   states,
   filesT,
   chatT,
+  proposalT,
 }: {
   lang: Locale;
   agent: OfficeAgent;
@@ -50,6 +51,7 @@ export function AgentMonitor({
   states: Dictionary["task"]["agentState"];
   filesT: Dictionary["files"];
   chatT: Dictionary["chat"];
+  proposalT: Dictionary["taskProposal"];
 }) {
   const [tab, setTab] = useState<Tab>("screen");
   const [chat, setChat] = useState<{ conversationId: string; messages: UIMessage[] } | "loading" | "error" | null>(null);
@@ -208,6 +210,7 @@ export function AgentMonitor({
               }}
               compact
               t={chatT}
+              tp={proposalT}
             />
           )}
         </div>

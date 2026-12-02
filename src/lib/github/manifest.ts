@@ -1,23 +1,23 @@
 /**
  * Manifiesto de la GitHub App para crearla con un clic (flujo "app manifest"). Pura: sin red ni entorno.
- * Permisos mínimos para que los equipos lean y escriban en su repo y abran PRs; sin webhooks (no hace falta
- * una URL pública). `request_oauth_on_install` hace que GitHub vuelva a `/api/github/setup` con un `code` para
- * comprobar quién instaló; por eso esa URL va la PRIMERA en `callback_urls` (la de inicio de sesión, detrás).
+ * Permisos mínimos para que los equipos lean y escriban en su repo y abran PRs. Sin webhooks: GitHub rechaza el
+ * manifiesto si la URL del webhook no es pública (localhost), así que no se manda `hook_attributes`. Tampoco
+ * permisos de cuenta (como el email): `default_permissions` solo admite permisos de repositorio/organización.
+ * `request_oauth_on_install` hace que GitHub vuelva a `/api/github/setup` con un `code` para comprobar quién
+ * instaló; por eso esa URL va la PRIMERA en `callback_urls` (la de inicio de sesión, detrás).
  */
 export function buildAppManifest(baseUrl: string, name: string) {
   const base = baseUrl.replace(/\/$/, "");
   return {
     name: name.slice(0, 34),
     url: base,
-    hook_attributes: { url: `${base}/api/github/webhook`, active: false },
     redirect_url: `${base}/api/github/manifest`,
     callback_urls: [`${base}/api/github/setup`, `${base}/api/auth/callback/github`],
     setup_url: `${base}/api/github/setup`,
     request_oauth_on_install: true,
     setup_on_update: false,
     public: false,
-    default_permissions: { contents: "write", pull_requests: "write", issues: "read", metadata: "read", email_addresses: "read" },
-    default_events: [] as string[],
+    default_permissions: { contents: "write", pull_requests: "write", issues: "read", metadata: "read" },
   };
 }
 

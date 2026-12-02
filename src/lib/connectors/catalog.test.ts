@@ -62,7 +62,9 @@ describe("manifiesto de la GitHub App", () => {
     // La de instalación va primera: GitHub vuelve a la primera callback tras instalar.
     expect(m.callback_urls[0]).toBe("http://localhost:3000/api/github/setup");
     expect(m.callback_urls).toContain("http://localhost:3000/api/auth/callback/github");
-    expect(m.hook_attributes.active).toBe(false);
+    // Sin webhook (GitHub rechaza URLs no públicas) ni permisos de cuenta (no admitidos en el manifiesto).
+    expect(m).not.toHaveProperty("hook_attributes");
+    expect(m.default_permissions).not.toHaveProperty("email_addresses");
     expect(m.public).toBe(false);
     expect(m.default_permissions).toMatchObject({ contents: "write", pull_requests: "write", metadata: "read" });
   });

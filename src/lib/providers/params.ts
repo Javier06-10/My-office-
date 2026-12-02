@@ -39,11 +39,21 @@ export const PRESETS: Record<"precise" | "balanced" | "max", { params: AgentPara
   max: { params: { effort: "max", maxOutputTokens: 32_000, maxSteps: 16 }, temperature: null },
 };
 
+type JsonValue = string | number | boolean | { [k: string]: JsonValue };
+
+/**
+ * Anthropic firma cada bloque de razonamiento y lo ata a la conversación tal como era. Si al reenviar el
+ * historial algo anterior cambió (p. ej. el resultado de una herramienta MCP serializado distinto), la API
+ * rechaza el turno entero ("Invalid `signature` in `thinking` block") y la tarea se corta. Con `drop_block`
+ * descarta solo ese bloque y sigue (la librería añade la cabecera beta necesaria).
+ */
+export const ANTHROPIC_THINKING_BINDING = { blockBinding: { prefixMismatchBehavior: "drop_block" } } as const;
+
 type Settings = {
   temperature?: number;
   topP?: number;
   maxOutputTokens?: number;
-  providerOptions?: Record<string, Record<string, string | number | boolean>>;
+  providerOptions?: Record<string, Record<string, JsonValue>>;
 };
 
 /**
@@ -56,7 +66,9 @@ export function callSettings(agent: { provider: string; temperature: number | nu
   if (agent.temperature !== null && agent.temperature !== undefined) out.temperature = agent.temperature;
   if (p.topP !== undefined) out.topP = p.topP;
   if (p.maxOutputTokens !== undefined) out.maxOutputTokens = p.maxOutputTokens;
-  if (agent.provider === "anthropic" && p.effort) out.providerOptions = { anthropic: { effort: p.effort } };
+  if (agent.provider === "anthropic") {
+    out.providerOptions = { anthropic: { thinking: ANTHROPIC_THINKING_BINDING, ...(p.effort ? { effort: p.effort } : {}) } };
+  }
   if (agent.provider === "openai" && (p.effort || p.verbosity)) {
     out.providerOptions = {
       openai: { ...(p.effort ? { reasoningEffort: p.effort } : {}), ...(p.verbosity ? { textVerbosity: p.verbosity } : {}) },

@@ -1,4 +1,4 @@
-import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
+import { createMCPClient, type MCPClient, type OAuthClientProvider } from "@ai-sdk/mcp";
 import { createGuardedFetch } from "guarded-fetch";
 
 export type OpenedMcp = { client: MCPClient; close: () => Promise<void> };
@@ -11,6 +11,8 @@ export type OpenedMcp = { client: MCPClient; close: () => Promise<void> };
 export async function openMcpClient(opts: {
   url: string;
   headers?: Record<string, string>;
+  /** Para conectores con inicio de sesión OAuth (tokens guardados que se renuevan solos). */
+  authProvider?: OAuthClientProvider;
   trustedOrigins: readonly string[];
   timeoutMs?: number;
 }): Promise<OpenedMcp> {
@@ -19,7 +21,7 @@ export async function openMcpClient(opts: {
   try {
     const client = await Promise.race([
       createMCPClient({
-        transport: { type: "http", url: opts.url, headers: opts.headers, fetch, redirect: "error" },
+        transport: { type: "http", url: opts.url, headers: opts.headers, authProvider: opts.authProvider, fetch, redirect: "error" },
         clientName: "myoficina",
       }),
       new Promise<never>((_, rej) => {

@@ -1,7 +1,15 @@
 # Registrar la GitHub App de MyOficina
 
 Una App por despliegue (la registra el **operador**, no cada usuario). Cada organización de MyOficina la
-instala luego en su cuenta de GitHub desde **GitHub** en la cabecera.
+instala luego en su cuenta de GitHub desde **Conectores → GitHub**.
+
+## Atajo: crearla con un clic
+Si la instancia tiene **una sola organización** (o `MYOFICINA_ALLOW_GITHUB_MANIFEST=true`) y no hay variables
+`GITHUB_APP_*`, en **Conectores → GitHub** aparece «Crear la GitHub App con un clic»: usa el flujo *app manifest*
+de GitHub con todo rellenado (permisos mínimos, sin webhooks). Las credenciales se guardan cifradas con
+`ENCRYPTION_KEY` en `.data/github-app.enc` (fuera de git) y se pasa directo a instalarla. «Continuar con GitHub»
+en el inicio de sesión necesita **reiniciar el servidor** tras crearla. Si defines las variables `GITHUB_APP_*`,
+mandan sobre el fichero. Para hacerlo a mano, sigue los pasos de abajo.
 
 ## 1. Crear la App
 GitHub → Settings → Developer settings → **GitHub Apps → New GitHub App**:

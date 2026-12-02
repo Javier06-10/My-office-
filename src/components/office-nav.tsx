@@ -1,10 +1,10 @@
 "use client";
 
-import { Building2, Gavel, GitBranch, KeyRound, Network, Plug, Puzzle, Users } from "lucide-react";
+import { Building2, Gavel, KeyRound, Network, Plug, Puzzle, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const ICONS = { office: Building2, org: Network, meetings: Gavel, teams: Users, providers: KeyRound, skills: Puzzle, mcp: Plug, github: GitBranch };
+const ICONS = { office: Building2, org: Network, meetings: Gavel, teams: Users, providers: KeyRound, skills: Puzzle, connectors: Plug };
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS };
 type Item = NavItem;
 

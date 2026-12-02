@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const state = readState(url.searchParams.get("state") ?? "");
   const lang = state?.lang === "en" ? "en" : "es";
-  const back = (q: string) => NextResponse.redirect(new URL(`/${lang}/office/settings/github?${q}`, url.origin));
+  const back = (q: string) => NextResponse.redirect(new URL(`/${lang}/office/connectors?github=1&${q}`, url.origin));
 
   const cfg = githubConfig();
   const ctx = await getOrgContext(req.headers);

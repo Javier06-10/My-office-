@@ -15,8 +15,7 @@ export async function OfficeHeader() {
     { href: `/${lang}/office/teams`, label: o.teams, icon: "teams" },
     { href: `/${lang}/office/settings/providers`, label: o.providers, icon: "providers" },
     { href: `/${lang}/office/settings/skills`, label: o.skills, icon: "skills" },
-    { href: `/${lang}/office/settings/mcp`, label: o.mcp, icon: "mcp" },
-    { href: `/${lang}/office/settings/github`, label: o.github, icon: "github" },
+    { href: `/${lang}/office/connectors`, label: dict.connectors.nav, icon: "connectors" },
   ];
   return (
     <SiteHeader>

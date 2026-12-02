@@ -176,6 +176,16 @@ export const mcpServer = pgTable(
     headerNames: text("header_names").notNull().default(""),
     /** `always`: toda herramienta pide aprobación. `read_only_auto`: las marcadas solo-lectura no. */
     approvalMode: text("approval_mode").notNull().default("always"),
+    /** Conector del catálogo del que sale (`notion`, `linear`…) o null si es personalizado. */
+    catalogId: text("catalog_id"),
+    /** `headers` (clave o token en cabecera, o ninguna) | `oauth` (inicio de sesión con el servicio). */
+    authType: text("auth_type").notNull().default("headers"),
+    /** Estado OAuth cifrado: tokens, cliente registrado, verificador PKCE y `state` (JSON). */
+    encryptedOauth: text("encrypted_oauth"),
+    /** `connected` | `needs_auth` (falta iniciar sesión) | `error` (última prueba fallida). */
+    status: text("status").notNull().default("connected"),
+    lastError: text("last_error"),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -471,4 +481,18 @@ export const boardMeetingMessage = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("board_meeting_message_meeting_id_idx").on(t.meetingId, t.id), index("board_meeting_message_agent_id_idx").on(t.agentId)],
+);
+
+/** Conectores dados a un equipo: todos sus miembros reciben sus herramientas (además de los propios del agente). */
+export const teamMcpServer = pgTable(
+  "team_mcp_server",
+  {
+    teamId: text("team_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+    mcpServerId: text("mcp_server_id")
+      .notNull()
+      .references(() => mcpServer.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.mcpServerId] }), index("team_mcp_server_mcp_server_id_idx").on(t.mcpServerId)],
 );

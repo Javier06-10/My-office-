@@ -49,7 +49,7 @@ export function AgentToolsForm({
       <input type="hidden" name="lang" value={lang} />
       <input type="hidden" name="agentId" value={agentId} />
       {group(t.skills, "skillIds", skills, t.noSkills, `/${lang}/office/settings/skills`)}
-      {group(t.mcp, "mcpServerIds", servers, t.noMcp, `/${lang}/office/settings/mcp`)}
+      {group(t.mcp, "mcpServerIds", servers, t.noMcp, `/${lang}/office/connectors`)}
       {state.status !== "idle" && (
         <p role={state.status === "error" ? "alert" : "status"} className={`text-sm ${state.status === "error" ? "text-danger" : "text-muted"}`}>
           {state.status === "saved" ? t.saved : t.error}

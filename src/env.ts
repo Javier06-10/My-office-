@@ -29,6 +29,11 @@ const schema = z.object({
   GITHUB_APP_CLIENT_SECRET: z.string().min(1).optional(),
   /** Clave privada PEM; admite "\n" escapados (útil en paneles de variables de entorno). */
   GITHUB_APP_PRIVATE_KEY: z.string().min(1).optional(),
+  /**
+   * Permite crear la GitHub App con un clic aunque haya varias organizaciones en la instancia (la App es una
+   * por despliegue y la usan todas). Por defecto solo se ofrece con una sola organización.
+   */
+  MYOFICINA_ALLOW_GITHUB_MANIFEST: z.enum(["true", "false"]).optional(),
   /** Dónde se ejecuta el código de los agentes: "just-bash" (simulado, por defecto) o "vercel" (Vercel Sandbox). */
   MYOFICINA_SANDBOX: z.enum(["just-bash", "vercel"]).optional(),
 });

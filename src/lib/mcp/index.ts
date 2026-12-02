@@ -3,10 +3,11 @@ import type { McpProviderMetadata } from "@ai-sdk/mcp";
 import type { ToolSet } from "ai";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { agentMcpServer, mcpServer } from "@/db/schema";
+import { agentMcpServer, mcpServer, teamMcpServer, teamMember } from "@/db/schema";
 import { serverEnv } from "@/env";
 import { decryptSecret, encryptSecret, parseKey } from "@/lib/crypto";
 import { openMcpClient, type OpenedMcp } from "./client";
+import { StoredOAuthProvider } from "./oauth";
 import {
   isApprovalMode,
   namespacedToolName,
@@ -100,11 +101,21 @@ export type AgentMcpTools = {
  * rebinding y redirecciones. Un servidor que falla no tumba el chat: se omite.
  */
 export async function connectAgentMcp(organizationId: string, agentId: string): Promise<AgentMcpTools> {
-  const servers = await db
+  // Conectores del propio agente + los de los equipos a los que pertenece (sin repetir).
+  const own = await db
     .select()
     .from(agentMcpServer)
     .innerJoin(mcpServer, eq(mcpServer.id, agentMcpServer.mcpServerId))
     .where(and(eq(agentMcpServer.agentId, agentId), eq(mcpServer.organizationId, organizationId)));
+  const viaTeams = await db
+    .select({ mcp_server: mcpServer })
+    .from(teamMember)
+    .innerJoin(teamMcpServer, eq(teamMcpServer.teamId, teamMember.teamId))
+    .innerJoin(mcpServer, eq(mcpServer.id, teamMcpServer.mcpServerId))
+    .where(and(eq(teamMember.agentId, agentId), eq(mcpServer.organizationId, organizationId)));
+  const byId = new Map([...own, ...viaTeams].map((r) => [r.mcp_server.id, r]));
+  // Los que esperan a que alguien inicie sesión no se intentan (fallarían igualmente).
+  const servers = [...byId.values()].filter((r) => r.mcp_server.status !== "needs_auth");
 
   const empty: AgentMcpTools = { tools: {}, requiresApproval: () => true, failed: [], close: async () => {} };
   if (servers.length === 0) return empty;
@@ -122,7 +133,13 @@ export async function connectAgentMcp(organizationId: string, agentId: string): 
         const headers = s.encryptedHeaders
           ? (JSON.parse(decryptSecret(s.encryptedHeaders, masterKey())) as Record<string, string>)
           : undefined;
-        const conn = await openMcpClient({ url: s.url, headers, trustedOrigins: origins, timeoutMs: CONNECT_TIMEOUT_MS });
+        const conn = await openMcpClient({
+          url: s.url,
+          headers,
+          authProvider: s.authType === "oauth" ? new StoredOAuthProvider(s.id) : undefined,
+          trustedOrigins: origins,
+          timeoutMs: CONNECT_TIMEOUT_MS,
+        });
         opened.push(conn);
         const serverTools = await conn.client.tools();
         let prefix = serverPrefix(s.name);

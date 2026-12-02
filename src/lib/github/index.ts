@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { account, githubInstallation } from "@/db/schema";
 import { serverEnv } from "@/env";
 import { auth } from "@/lib/auth";
+import { readStoredGitHubApp } from "./app-store";
 import { createAppJwt, ghJson, signState, verifyState, type FetchLike, type InstallState } from "./core";
 
 /**
@@ -13,18 +14,30 @@ import { createAppJwt, ghJson, signState, verifyState, type FetchLike, type Inst
  */
 export type GitHubConfig = { appId: string; slug: string; clientId: string; clientSecret: string; privateKey: string };
 
+/** Configuración de la App: variables de entorno o, si no hay, la creada con un clic (fichero cifrado). */
 export function githubConfig(): GitHubConfig | null {
+  return githubConfigWithSource()?.cfg ?? null;
+}
+
+export function githubConfigWithSource(): { cfg: GitHubConfig; source: "env" | "stored"; htmlUrl?: string; owner?: string } | null {
   const e = serverEnv();
   if (!e.GITHUB_APP_ID || !e.GITHUB_APP_SLUG || !e.GITHUB_APP_CLIENT_ID || !e.GITHUB_APP_CLIENT_SECRET || !e.GITHUB_APP_PRIVATE_KEY) {
-    return null;
+    const s = readStoredGitHubApp();
+    if (!s) return null;
+    return {
+      cfg: { appId: s.appId, slug: s.slug, clientId: s.clientId, clientSecret: s.clientSecret, privateKey: s.privateKey },
+      source: "stored",
+      htmlUrl: s.htmlUrl,
+      owner: s.owner,
+    };
   }
-  return {
+  return { source: "env", cfg: {
     appId: e.GITHUB_APP_ID,
     slug: e.GITHUB_APP_SLUG,
     clientId: e.GITHUB_APP_CLIENT_ID,
     clientSecret: e.GITHUB_APP_CLIENT_SECRET,
     privateKey: e.GITHUB_APP_PRIVATE_KEY.replace(/\\n/g, "\n"),
-  };
+  } };
 }
 
 const fetchFn: FetchLike = (url, init) => fetch(url, init);
@@ -42,6 +55,38 @@ export function installUrl(cfg: GitHubConfig, s: Omit<InstallState, "exp">): str
 
 export function readState(token: string): InstallState | null {
   return verifyState(token, stateSecret());
+}
+
+/** `state` del flujo manifest (crear la App): otra clave, para que no valga como `state` de instalación. */
+function manifestSecret() {
+  return createHmac("sha256", serverEnv().ENCRYPTION_KEY).update("myoficina:github-manifest:v1").digest();
+}
+export function manifestState(s: Omit<InstallState, "exp">): string {
+  return signState({ ...s, exp: Date.now() + 30 * 60_000 }, manifestSecret());
+}
+export function readManifestState(token: string): InstallState | null {
+  return verifyState(token, manifestSecret());
+}
+
+export type ConvertedApp = {
+  id: number;
+  slug: string;
+  client_id: string;
+  client_secret: string;
+  pem: string;
+  html_url?: string;
+  owner?: { login?: string };
+};
+
+/** Cambia el `code` de la vuelta del manifest por las credenciales de la App recién creada (1 h de validez). */
+export async function convertManifestCode(code: string): Promise<ConvertedApp> {
+  const res = await fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
+    method: "POST",
+    headers: { accept: "application/vnd.github+json", "user-agent": "myoficina", "x-github-api-version": "2022-11-28" },
+    redirect: "error",
+  });
+  if (!res.ok) throw new Error(`GitHub ${res.status}`);
+  return (await res.json()) as ConvertedApp;
 }
 
 // ---------------------------------------------------------------------------------------------------------

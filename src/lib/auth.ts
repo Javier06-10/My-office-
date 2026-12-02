@@ -7,6 +7,7 @@ import { organization } from "better-auth/plugins";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { serverEnv } from "@/env";
+import { readStoredGitHubApp } from "@/lib/github/app-store";
 
 export const auth = betterAuth({
   secret: serverEnv().BETTER_AUTH_SECRET,
@@ -52,8 +53,12 @@ export const auth = betterAuth({
 
 export type Session = typeof auth.$Infer.Session;
 
+/** "Continuar con GitHub": con la App del entorno o la creada con un clic (requiere reiniciar al crearla). */
 function githubSocial() {
   const e = serverEnv();
-  if (!e.GITHUB_APP_CLIENT_ID || !e.GITHUB_APP_CLIENT_SECRET) return {};
-  return { github: { clientId: e.GITHUB_APP_CLIENT_ID, clientSecret: e.GITHUB_APP_CLIENT_SECRET } };
+  if (e.GITHUB_APP_CLIENT_ID && e.GITHUB_APP_CLIENT_SECRET) {
+    return { github: { clientId: e.GITHUB_APP_CLIENT_ID, clientSecret: e.GITHUB_APP_CLIENT_SECRET } };
+  }
+  const stored = readStoredGitHubApp();
+  return stored ? { github: { clientId: stored.clientId, clientSecret: stored.clientSecret } } : {};
 }

@@ -92,6 +92,13 @@
       "when": 1796149143522,
       "tag": "0012_parametros_agente",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796237043525,
+      "tag": "0013_conectores",
+      "breakpoints": true
     }
   ]
 }

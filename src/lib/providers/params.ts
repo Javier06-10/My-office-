@@ -46,8 +46,14 @@ type JsonValue = string | number | boolean | { [k: string]: JsonValue };
  * historial algo anterior cambió (p. ej. el resultado de una herramienta MCP serializado distinto), la API
  * rechaza el turno entero ("Invalid `signature` in `thinking` block") y la tarea se corta. Con `drop_block`
  * descarta solo ese bloque y sigue (la librería añade la cabecera beta necesaria).
+ * La API exige el tipo junto a esa opción: `adaptive`, que es lo que estos modelos usan por defecto. Solo se
+ * manda a modelos con razonamiento adaptativo (4.6 en adelante y la familia 5); a los anteriores, nada.
  */
-export const ANTHROPIC_THINKING_BINDING = { blockBinding: { prefixMismatchBehavior: "drop_block" } } as const;
+export const ANTHROPIC_THINKING_BINDING = { type: "adaptive", blockBinding: { prefixMismatchBehavior: "drop_block" } } as const;
+
+export function supportsAdaptiveThinking(model: string): boolean {
+  return /^claude-(?:(?:opus|sonnet|haiku|fable)-(?:[5-9]|4-[6-9]))/.test(model);
+}
 
 type Settings = {
   temperature?: number;
@@ -60,14 +66,17 @@ type Settings = {
  * Opciones de llamada al modelo para un agente (se reparten en streamText/generateText). Solo se envía lo
  * que el usuario ha fijado: lo demás queda con el valor por defecto del proveedor.
  */
-export function callSettings(agent: { provider: string; temperature: number | null; params: unknown }): Settings {
+export function callSettings(agent: { provider: string; model?: string; temperature: number | null; params: unknown }): Settings {
   const p = parseParams(agent.params);
   const out: Settings = {};
   if (agent.temperature !== null && agent.temperature !== undefined) out.temperature = agent.temperature;
   if (p.topP !== undefined) out.topP = p.topP;
   if (p.maxOutputTokens !== undefined) out.maxOutputTokens = p.maxOutputTokens;
   if (agent.provider === "anthropic") {
-    out.providerOptions = { anthropic: { thinking: ANTHROPIC_THINKING_BINDING, ...(p.effort ? { effort: p.effort } : {}) } };
+    const anthropic: Record<string, JsonValue> = {};
+    if (supportsAdaptiveThinking(agent.model ?? "")) anthropic.thinking = ANTHROPIC_THINKING_BINDING;
+    if (p.effort) anthropic.effort = p.effort;
+    if (Object.keys(anthropic).length) out.providerOptions = { anthropic };
   }
   if (agent.provider === "openai" && (p.effort || p.verbosity)) {
     out.providerOptions = {

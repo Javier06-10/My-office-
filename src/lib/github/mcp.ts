@@ -2,7 +2,7 @@ import "server-only";
 import type { McpProviderMetadata } from "@ai-sdk/mcp";
 import type { ToolSet } from "ai";
 import { openMcpClient, type OpenedMcp } from "@/lib/mcp/client";
-import { namespacedToolName } from "@/lib/mcp/policy";
+import { classifyTool, namespacedToolName } from "@/lib/mcp/policy";
 import { teamGitHubToken, userGitHubToken } from "./index";
 
 /**
@@ -61,7 +61,7 @@ export async function connectGitHubMcp(o: {
         const full = namespacedToolName("github", name);
         tools[full] = tool;
         const meta = (tool as { metadata?: McpProviderMetadata }).metadata;
-        if (meta?.annotations?.readOnlyHint === true) readOnly.add(full);
+        if (classifyTool(name, meta?.annotations) === "read") readOnly.add(full);
       }
       return {
         tools,

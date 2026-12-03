@@ -8,11 +8,18 @@ import { z } from "zod";
  * - historyLimit: mensajes anteriores que ve en el chat.
  * - topP: muestreo (la temperatura ya vive en su propia columna).
  * - verbosity: extensión de las respuestas (solo OpenAI).
+ * - topK / stopSequences: muestreo y secuencias en las que el modelo para de escribir.
+ * - toolPolicy: permiso por herramienta (`allow` sin preguntar, `ask` siempre pregunta, `block` no la usa).
+ * - timeoutSeconds: tiempo máximo de un turno (chat o paso de tarea).
+ * - tokenBudget: tokens máximos por turno; al pasarlo, el agente termina tras el paso en curso.
+ * - fallbackProvider/fallbackModel: modelo de respaldo si el principal falla al llamarlo.
  */
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 export const OUTPUT_TOKENS = [4_000, 8_000, 16_000, 32_000, 64_000] as const;
 export const VERBOSITIES = ["low", "medium", "high"] as const;
+export const TOOL_POLICIES = ["allow", "ask", "block"] as const;
+export type ToolPolicy = (typeof TOOL_POLICIES)[number];
 
 export const agentParamsSchema = z.object({
   effort: z.enum(EFFORTS).optional(),
@@ -21,6 +28,16 @@ export const agentParamsSchema = z.object({
   historyLimit: z.number().int().min(4).max(200).optional(),
   topP: z.number().min(0).max(1).optional(),
   verbosity: z.enum(VERBOSITIES).optional(),
+  topK: z.number().int().min(1).max(500).optional(),
+  stopSequences: z.array(z.string().min(1).max(60)).max(4).optional(),
+  toolPolicy: z
+    .record(z.string().min(1).max(80), z.enum(TOOL_POLICIES))
+    .refine((r) => Object.keys(r).length <= 400)
+    .optional(),
+  timeoutSeconds: z.number().int().min(10).max(3600).optional(),
+  tokenBudget: z.number().int().min(1000).max(5_000_000).optional(),
+  fallbackProvider: z.enum(["anthropic", "openai"]).optional(),
+  fallbackModel: z.string().min(1).max(100).optional(),
 });
 export type AgentParams = z.infer<typeof agentParamsSchema>;
 
@@ -58,6 +75,9 @@ export function supportsAdaptiveThinking(model: string): boolean {
 type Settings = {
   temperature?: number;
   topP?: number;
+  topK?: number;
+  stopSequences?: string[];
+  timeout?: number;
   maxOutputTokens?: number;
   providerOptions?: Record<string, Record<string, JsonValue>>;
 };
@@ -72,6 +92,9 @@ export function callSettings(agent: { provider: string; model?: string; temperat
   if (agent.temperature !== null && agent.temperature !== undefined) out.temperature = agent.temperature;
   if (p.topP !== undefined) out.topP = p.topP;
   if (p.maxOutputTokens !== undefined) out.maxOutputTokens = p.maxOutputTokens;
+  if (p.topK !== undefined) out.topK = p.topK;
+  if (p.stopSequences?.length) out.stopSequences = p.stopSequences;
+  if (p.timeoutSeconds !== undefined) out.timeout = p.timeoutSeconds * 1000;
   if (agent.provider === "anthropic") {
     const anthropic: Record<string, JsonValue> = {};
     if (supportsAdaptiveThinking(agent.model ?? "")) anthropic.thinking = ANTHROPIC_THINKING_BINDING;
@@ -84,4 +107,36 @@ export function callSettings(agent: { provider: string; model?: string; temperat
     };
   }
   return out;
+}
+
+/**
+ * Permiso efectivo de una herramienta para un agente: lo que el usuario fijó para ESE agente manda sobre la
+ * regla del conector (`allow` → no pregunta, `ask` → pregunta siempre). `block` la quita antes (ver toolkit).
+ */
+export function toolNeedsApproval(params: AgentParams, toolName: string, byDefault: boolean): boolean {
+  const p = params.toolPolicy?.[toolName];
+  if (p === "allow") return false;
+  if (p === "ask") return true;
+  return byDefault;
+}
+
+export function isToolBlocked(params: AgentParams, toolName: string): boolean {
+  return params.toolPolicy?.[toolName] === "block";
+}
+
+/** Tokens usados en los pasos de un turno (entrada + salida). */
+export function usedTokens(steps: { usage: { totalTokens: number | undefined } }[]): number {
+  return steps.reduce((n, s) => n + (s.usage.totalTokens ?? 0), 0);
+}
+
+/** Lo que ajusta el comportamiento del modelo (lo que tocan los preajustes y el formulario de modelo). */
+const TUNING_KEYS = ["effort", "maxOutputTokens", "maxSteps", "historyLimit", "topP", "verbosity", "topK", "stopSequences"] as const;
+
+/**
+ * Sustituye solo los ajustes del modelo y conserva el resto (permisos por herramienta, límites, respaldo):
+ * aplicar "Preciso" a todos no debe borrar los permisos que el usuario dio a cada agente.
+ */
+export function mergeTuning(current: AgentParams, tuning: AgentParams): AgentParams {
+  const kept = Object.fromEntries(Object.entries(current).filter(([k]) => !(TUNING_KEYS as readonly string[]).includes(k)));
+  return { ...kept, ...tuning };
 }

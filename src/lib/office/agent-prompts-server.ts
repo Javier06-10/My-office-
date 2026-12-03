@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { agent, organization, team, teamMember } from "@/db/schema";
 import es from "@/i18n/dictionaries/es";
 import { getPresident } from "@/lib/board";
-import { PRESETS } from "@/lib/providers/params";
+import { PRESETS, mergeTuning, parseParams } from "@/lib/providers/params";
 import { buildAgentPrompt, type AgentProfile } from "./agent-prompts";
 
 /** Perfil de cada agente de la organización: su primer equipo (rol, área, liderazgo, código) y la empresa. */
@@ -75,11 +75,14 @@ export async function applySuggestedPrompts(organizationId: string, opts: { only
  */
 export async function applyPresetToAll(organizationId: string, key: keyof typeof PRESETS) {
   const preset = PRESETS[key];
-  const agents = await db.select({ id: agent.id, provider: agent.provider }).from(agent).where(eq(agent.organizationId, organizationId));
+  const agents = await db
+    .select({ id: agent.id, provider: agent.provider, params: agent.params })
+    .from(agent)
+    .where(eq(agent.organizationId, organizationId));
   for (const a of agents) {
     await db
       .update(agent)
-      .set({ params: preset.params, temperature: a.provider === "anthropic" ? null : preset.temperature, updatedAt: new Date() })
+      .set({ params: mergeTuning(parseParams(a.params), preset.params), temperature: a.provider === "anthropic" ? null : preset.temperature, updatedAt: new Date() })
       .where(and(eq(agent.organizationId, organizationId), eq(agent.id, a.id)));
   }
   return agents.length;

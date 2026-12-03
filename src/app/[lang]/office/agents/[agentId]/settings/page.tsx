@@ -5,7 +5,9 @@ import type { Locale } from "@/i18n/config";
 import { getDictionary, getLocale } from "@/i18n/dictionaries";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { getAgent } from "@/lib/agents";
-import { agentMcpServerIds, listMcpServers } from "@/lib/mcp";
+import { agentMcpServerIds, agentToolCatalog, listMcpServers } from "@/lib/mcp";
+import { listKnowledge, listMemories } from "@/lib/agent-memory";
+import { KnowledgePanel, MemoryPanel, ToolPermissions } from "./agent-capabilities";
 import { canManage } from "@/lib/org-context";
 import { requireOrg } from "@/lib/session";
 import { agentSkills, listSkills } from "@/lib/skills";
@@ -46,12 +48,15 @@ async function Content({
   if (!agent) notFound();
   if (!canManage(ctx)) redirect(`/${lang}/office/agents/${agent.id}`);
 
-  const [skills, linkedSkills, servers, linkedServers, providers] = await Promise.all([
+  const [skills, linkedSkills, servers, linkedServers, providers, toolGroups, memories, knowledge] = await Promise.all([
     listSkills(ctx.organizationId),
     agentSkills(ctx.organizationId, agent.id),
     listMcpServers(ctx.organizationId),
     agentMcpServerIds(ctx.organizationId, agent.id),
     availableProviders(ctx.organizationId),
+    agentToolCatalog(ctx.organizationId, agent.id),
+    listMemories(ctx.organizationId, agent.id),
+    listKnowledge(ctx.organizationId, agent.id),
   ]);
   const linkedSkillIds = new Set(linkedSkills.map((s) => s.id));
 
@@ -98,6 +103,14 @@ async function Content({
               checked: linkedServers.includes(s.id),
             }))}
           />
+          <ToolPermissions lang={lang} agentId={agent.id} groups={toolGroups} policy={parseParams(agent.params).toolPolicy ?? {}} t={dict.agentCapabilities} />
+          <MemoryPanel
+            lang={lang}
+            agentId={agent.id}
+            memories={memories.map((m) => ({ id: m.id, content: m.content, source: m.source, createdAt: m.createdAt.toISOString() }))}
+            t={dict.agentCapabilities}
+          />
+          <KnowledgePanel lang={lang} agentId={agent.id} items={knowledge.map((k) => ({ id: k.id, title: k.title, chars: k.content.length }))} t={dict.agentCapabilities} />
         </div>
       )}
     </AgentShell>

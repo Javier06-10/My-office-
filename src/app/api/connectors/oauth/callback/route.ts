@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { testConnector } from "@/lib/connectors";
 import { trustedOrigins } from "@/lib/mcp";
 import { finishOAuth } from "@/lib/mcp/oauth";
 import { canManage, getOrgContext } from "@/lib/org-context";
@@ -19,6 +20,8 @@ export async function GET(req: Request) {
   if (!ctx || !canManage(ctx) || !code || !state) return back("error=forbidden");
   try {
     const id = await finishOAuth(ctx.organizationId, state, code, trustedOrigins());
+    // Prueba en el acto: confirma el acceso y guarda la lista de herramientas (para los permisos por agente).
+    await testConnector(ctx.organizationId, id).catch(() => null);
     return back(`connected=${id}`);
   } catch (err) {
     console.error("[connectors] fallo al completar OAuth", err);

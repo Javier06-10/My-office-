@@ -86,6 +86,37 @@ export async function setAgentMcpServers(organizationId: string, agentId: string
   });
 }
 
+export type AgentToolGroup = { serverId: string; serverName: string; viaTeam: boolean; tools: { name: string; raw: string }[] };
+
+/**
+ * Herramientas que puede usar un agente, agrupadas por conector (las suyas y las de sus equipos), con el
+ * mismo nombre que verá el modelo (`<prefijo>__<tool>`). Sale de la lista guardada en la última prueba de
+ * cada conector: sin red.
+ */
+export async function agentToolCatalog(organizationId: string, agentId: string): Promise<AgentToolGroup[]> {
+  const own = await db
+    .select({ s: mcpServer })
+    .from(agentMcpServer)
+    .innerJoin(mcpServer, eq(mcpServer.id, agentMcpServer.mcpServerId))
+    .where(and(eq(agentMcpServer.agentId, agentId), eq(mcpServer.organizationId, organizationId)));
+  const viaTeams = await db
+    .select({ s: mcpServer })
+    .from(teamMember)
+    .innerJoin(teamMcpServer, eq(teamMcpServer.teamId, teamMember.teamId))
+    .innerJoin(mcpServer, eq(mcpServer.id, teamMcpServer.mcpServerId))
+    .where(and(eq(teamMember.agentId, agentId), eq(mcpServer.organizationId, organizationId)));
+  const ownIds = new Set(own.map((r) => r.s.id));
+  const byId = new Map([...own, ...viaTeams].map((r) => [r.s.id, r.s]));
+  const used = new Set<string>();
+  return [...byId.values()].map((s) => {
+    let prefix = serverPrefix(s.name);
+    while (used.has(prefix)) prefix = `${prefix}_`.slice(0, 21);
+    used.add(prefix);
+    const names = Array.isArray(s.toolNames) ? (s.toolNames as string[]) : [];
+    return { serverId: s.id, serverName: s.name, viaTeam: !ownIds.has(s.id), tools: names.map((raw) => ({ raw, name: namespacedToolName(prefix, raw) })) };
+  });
+}
+
 export type AgentMcpTools = {
   tools: ToolSet;
   /** Nombre de herramienta → ¿pide aprobación? (calculado con la política del servidor). */
@@ -165,7 +196,7 @@ export async function connectAgentMcp(organizationId: string, agentId: string): 
       const mode = modeByTool.get(toolName);
       if (!mode) return true;
       const meta = (tools[toolName] as { metadata?: McpProviderMetadata } | undefined)?.metadata;
-      return needsApproval(mode, meta?.annotations);
+      return needsApproval(mode, meta?.annotations, toolName);
     },
     close: async () => {
       await Promise.allSettled(opened.map((c) => c.close()));

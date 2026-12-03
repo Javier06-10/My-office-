@@ -60,11 +60,42 @@ export function namespacedToolName(prefix: string, tool: string): string {
   return `${prefix}__${safeTool}`.slice(0, 64);
 }
 
+export type ToolAnnotations = { readOnlyHint?: boolean; destructiveHint?: boolean };
+/** `read`: solo consulta. `write`: crea o cambia algo. `destructive`: borra o sobrescribe. */
+export type ToolKind = "read" | "write" | "destructive";
+
+const READ_WORDS = new Set(
+  "get list search read fetch find query describe view show lookup retrieve count check browse crawl scrape extract map explain summarize summarise download inspect preview resolve analyze analyse compare diff status whoami me web research load info details history logs".split(" "),
+);
+const WRITE_WORDS = new Set(
+  "create update edit write add set post send upload push merge comment close open apply execute run deploy move rename archive assign insert modify patch publish fork cancel approve submit invite label lock unlock transfer commit trigger dispatch enable disable start stop save import sync replace mark star subscribe reply react pin schedule book pay charge refund share restore rerun".split(" "),
+);
+const DESTRUCTIVE_WORDS = new Set("delete remove destroy drop purge truncate revoke force reset wipe erase overwrite uninstall disconnect".split(" "));
+
 /**
- * ¿Pide aprobación humana esta llamada? Las anotaciones las pone el servidor: son pistas no fiables, así que
- * solo sirven para RELAJAR la regla si el admin eligió `read_only_auto` y la herramienta dice ser de solo lectura.
+ * Clasifica una herramienta. Las anotaciones del servidor mandan si existen; si no, se deduce de las palabras
+ * del nombre (`list_issues` lee, `tavily_search` lee, `create_issue` escribe, `delete_repo` borra). Lo que no
+ * se reconoce cuenta como escritura: ante la duda, se pide permiso.
  */
-export function needsApproval(mode: ApprovalMode, annotations: { readOnlyHint?: boolean } | undefined): boolean {
-  if (mode === "read_only_auto" && annotations?.readOnlyHint === true) return false;
-  return true;
+export function classifyTool(toolName: string, annotations?: ToolAnnotations): ToolKind {
+  if (annotations?.destructiveHint === true && annotations.readOnlyHint !== true) return "destructive";
+  if (annotations?.readOnlyHint === true) return "read";
+  // Quita el prefijo del conector (`github__list_issues` → `list_issues`) y separa camelCase y guiones.
+  const words = (toolName.split("__").pop() ?? toolName)
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  if (words.some((w) => DESTRUCTIVE_WORDS.has(w))) return "destructive";
+  if (annotations?.readOnlyHint === false || words.some((w) => WRITE_WORDS.has(w))) return "write";
+  return words.some((w) => READ_WORDS.has(w)) ? "read" : "write";
+}
+
+/**
+ * ¿Pide aprobación humana esta llamada? Con `read_only_auto` (modo autónomo, el de serie) el agente lee y
+ * consulta solo y pide permiso para escribir o borrar. Con `always`, todo pide permiso.
+ */
+export function needsApproval(mode: ApprovalMode, annotations: ToolAnnotations | undefined, toolName = ""): boolean {
+  if (mode === "always") return true;
+  return classifyTool(toolName, annotations) !== "read";
 }

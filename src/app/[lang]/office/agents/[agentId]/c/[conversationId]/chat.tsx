@@ -1,14 +1,15 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from "ai";
-import { ArrowUp, Check, ClipboardList, Copy, Loader2, Sparkles, Square } from "lucide-react";
+import { DefaultChatTransport, lastAssistantMessageIsCompleteWithApprovalResponses, type FileUIPart, type UIMessage } from "ai";
+import { ArrowUp, Check, ClipboardList, Copy, FileText, Loader2, Paperclip, Sparkles, Square, X } from "lucide-react";
 import { draftTaskFromChatAction } from "@/app/[lang]/office/actions";
 import { TaskProposalCard, type ProposalView } from "@/components/task-proposal-card";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Markdown } from "@/components/markdown";
-import { asToolPart, ToolCall, type ToolPartView } from "@/components/tool-call";
+import { asToolPart, BulkApprovals, ToolCall, type ToolPartView } from "@/components/tool-call";
+import { ATTACHMENT_LIMITS, ATTACHMENT_TYPES, TEXT_EXTENSIONS } from "@/lib/chat/attachments";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 
 /** Conversaciones cuyo primer mensaje ya se envió (sobrevive a los remontajes del componente). */
@@ -33,9 +34,21 @@ type ErrorCode = keyof Dictionary["chat"]["errors"];
 /** El servidor responde con `{ error: código }` o, dentro del stream, con el código como texto. */
 function errorCode(error: Error | undefined): ErrorCode | null {
   if (!error) return null;
-  const known: ErrorCode[] = ["missing_credential", "provider_error", "not_found", "unauthorized"];
+  const known: ErrorCode[] = ["missing_credential", "provider_error", "not_found", "unauthorized", "attachment_type", "attachment_size", "attachment_count"];
   return known.find((c) => error.message.includes(c)) ?? "generic";
 }
+
+/** Adjunto preparado en el navegador: binario (imagen/PDF, como data URL) o texto ya leído. */
+type Attachment = { id: string; name: string } & ({ kind: "file"; part: FileUIPart } | { kind: "text"; text: string });
+
+const readAs = (file: File, how: "dataUrl" | "text") =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    if (how === "dataUrl") r.readAsDataURL(file);
+    else r.readAsText(file);
+  });
 
 const initials = (n: string) => n.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
@@ -68,6 +81,11 @@ function CopyButton({ text, t }: { text: string; t: Dictionary["chat"] }) {
 
 export function Chat({ conversationId, agent, initialMessages, initialPrompt, compact = false, t, tp }: Props) {
   const [input, setInput] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  /** Aprobaciones marcadas como "Permitir siempre" (viajan con las decisiones). */
+  const remembered = useRef(new Set<string>());
   const inputId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -92,6 +110,7 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
     },
     // Cuando se responden todas las aprobaciones pendientes, se reanuda solo.
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
+    // eslint-disable-next-line react-hooks/refs -- el ref se lee al enviar, no al renderizar
     transport: new DefaultChatTransport({
       api: "/api/chat",
       // Solo viaja lo nuevo: el mensaje del usuario, o las decisiones de aprobación. El historial (y los
@@ -102,7 +121,12 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
           const approvals = last.parts
             .map(asToolPart)
             .filter((p): p is ToolPartView => p?.state === "approval-responded" && !!p.approval)
-            .map((p) => ({ id: p.approval!.id, approved: Boolean(p.approval!.approved) }));
+            .map((p) => ({
+              id: p.approval!.id,
+              approved: Boolean(p.approval!.approved),
+              ...(p.approval!.reason ? { reason: p.approval!.reason } : {}),
+              ...(remembered.current.has(p.approval!.id) ? { remember: true } : {}),
+            }));
           return { body: { conversationId, approvals } };
         }
         return { body: { conversationId, message: { role: last.role, parts: last.parts } } };
@@ -141,12 +165,49 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [input]);
 
+  async function addFiles(list: FileList | null) {
+    if (!list?.length) return;
+    setAttachError(null);
+    const next: Attachment[] = [];
+    for (const file of Array.from(list)) {
+      if (attachments.length + next.length >= ATTACHMENT_LIMITS.maxFiles) {
+        setAttachError(t.attach.tooMany.replace("{n}", String(ATTACHMENT_LIMITS.maxFiles)));
+        break;
+      }
+      const id = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 7)}`;
+      if ((ATTACHMENT_TYPES as readonly string[]).includes(file.type)) {
+        if (file.size > ATTACHMENT_LIMITS.maxBytes) {
+          setAttachError(t.attach.tooBig.replace("{name}", file.name));
+          continue;
+        }
+        next.push({ id, name: file.name, kind: "file", part: { type: "file", mediaType: file.type, filename: file.name, url: await readAs(file, "dataUrl") } });
+      } else if (file.type.startsWith("text/") || TEXT_EXTENSIONS.test(file.name)) {
+        const text = await readAs(file, "text");
+        if (text.length > ATTACHMENT_LIMITS.maxTextChars) {
+          setAttachError(t.attach.tooBig.replace("{name}", file.name));
+          continue;
+        }
+        next.push({ id, name: file.name, kind: "text", text });
+      } else {
+        setAttachError(t.attach.badType.replace("{name}", file.name));
+      }
+    }
+    setAttachments((a) => [...a, ...next]);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
   function send(text: string) {
     const clean = text.trim();
-    if (!clean || busy) return;
+    if ((!clean && attachments.length === 0) || busy) return;
     stick.current = true;
-    void sendMessage({ text: clean });
+    // Los de texto van dentro del mensaje (el modelo los lee como texto); imágenes y PDF, como archivos.
+    const texts = attachments.flatMap((a) => (a.kind === "text" ? [`📎 ${a.name}\n\`\`\`\n${a.text}\n\`\`\``] : []));
+    const files = attachments.flatMap((a) => (a.kind === "file" ? [a.part] : []));
+    const body = [clean || (files.length ? t.attach.defaultPrompt : ""), ...texts].filter(Boolean).join("\n\n");
+    void sendMessage(files.length ? { text: body, files } : { text: body });
     setInput("");
+    setAttachments([]);
+    setAttachError(null);
   }
 
   function submit(e?: FormEvent) {
@@ -160,6 +221,10 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
 
   const last = messages.at(-1);
   const writing = status === "streaming" && last?.role === "assistant";
+  const pendingApprovals =
+    last?.role === "assistant"
+      ? last.parts.map(asToolPart).filter((p): p is ToolPartView => p?.state === "approval-requested" && !!p.approval && !p.approval.isAutomatic)
+      : [];
 
   return (
     <div
@@ -230,6 +295,16 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
                         </p>
                       ) : null;
                     }
+                    if (p.type === "file") {
+                      return p.mediaType.startsWith("image/") ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- data URL del propio mensaje
+                        <img key={i} src={p.url} alt={p.filename ?? ""} className="mb-1.5 max-h-60 max-w-full rounded-lg border border-white/20 object-contain" />
+                      ) : (
+                        <p key={i} className="mb-1.5 flex items-center gap-1.5 rounded-md bg-black/10 px-2 py-1 text-xs">
+                          <FileText aria-hidden className="h-3.5 w-3.5" /> {p.filename ?? "PDF"}
+                        </p>
+                      );
+                    }
                     if (p.type === "text") {
                       return mine ? (
                         <p key={i} className="whitespace-pre-wrap text-sm">
@@ -251,7 +326,17 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
                       );
                     }
                     return tool ? (
-                      <ToolCall key={tool.toolCallId} part={tool} t={t.tools} busy={busy} onDecide={(id, approved) => addToolApprovalResponse({ id, approved })} />
+                      <ToolCall
+                        key={tool.toolCallId}
+                        part={tool}
+                        t={t.tools}
+                        busy={busy}
+                        canRemember
+                        onDecide={(id, approved, opts) => {
+                          if (opts?.remember) remembered.current.add(id);
+                          void addToolApprovalResponse({ id, approved, ...(opts?.reason ? { reason: opts.reason } : {}) });
+                        }}
+                      />
                     ) : null;
                   })}
                   {!mine && writing && m.id === last?.id && <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 bg-accent motion-safe:animate-pulse" aria-hidden />}
@@ -300,8 +385,63 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
       )}
 
       {/* Escribir */}
-      <form onSubmit={submit} className="border-t border-border p-3">
+      <form
+        onSubmit={submit}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          void addFiles(e.dataTransfer.files);
+        }}
+        className="flex flex-col gap-2 border-t border-border p-3"
+      >
+        <BulkApprovals
+          count={pendingApprovals.length}
+          busy={busy}
+          t={t.tools}
+          onAll={(approved) => pendingApprovals.forEach((p) => void addToolApprovalResponse({ id: p.approval!.id, approved }))}
+        />
+        {(attachments.length > 0 || attachError) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {attachments.map((a) => (
+              <span key={a.id} className="flex max-w-[14rem] items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-1 pl-1.5 text-xs">
+                {a.kind === "file" && a.part.mediaType.startsWith("image/") ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- vista previa local
+                  <img src={a.part.url} alt="" className="h-6 w-6 rounded object-cover" />
+                ) : (
+                  <FileText aria-hidden className="h-4 w-4 text-muted" />
+                )}
+                <span className="truncate">{a.name}</span>
+                <button type="button" aria-label={t.attach.remove} onClick={() => setAttachments((x) => x.filter((y) => y.id !== a.id))} className="rounded p-0.5 text-muted hover:bg-surface hover:text-foreground">
+                  <X aria-hidden className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+            {attachError && (
+              <span role="alert" className="text-xs text-danger">
+                {attachError}
+              </span>
+            )}
+          </div>
+        )}
         <div className="flex items-end gap-2 rounded-xl border border-border bg-background p-2 focus-within:ring-2 focus-within:ring-accent">
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            className="hidden"
+            accept={[...ATTACHMENT_TYPES, ".txt,.md,.csv,.tsv,.json,.xml,.yaml,.yml,.html,.css,.js,.ts,.tsx,.jsx,.py,.sql,.log,text/*"].join(",")}
+            onChange={(e) => void addFiles(e.target.files)}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={busy}
+            aria-label={t.attach.button}
+            title={t.attach.hint}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-foreground disabled:opacity-40"
+          >
+            <Paperclip aria-hidden className="h-4 w-4" />
+          </button>
           <label className="sr-only" htmlFor={inputId}>
             {t.placeholder}
           </label>
@@ -321,12 +461,12 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
               <Square aria-hidden className="h-3.5 w-3.5 fill-current" />
             </button>
           ) : (
-            <button type="submit" disabled={!input.trim()} aria-label={t.send} title={t.send} className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-accent-foreground disabled:opacity-40">
+            <button type="submit" disabled={!input.trim() && attachments.length === 0} aria-label={t.send} title={t.send} className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-accent-foreground disabled:opacity-40">
               <ArrowUp aria-hidden className="h-4 w-4" />
             </button>
           )}
         </div>
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <p className="text-[11px] text-muted">{t.keysHint}</p>
           <button
             type="button"

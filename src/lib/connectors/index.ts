@@ -151,6 +151,7 @@ export async function testConnector(organizationId: string, serverId: string): P
     });
     const tools = Object.keys(await conn.client.tools());
     await mark("connected", null);
+    await db.update(mcpServer).set({ toolNames: tools.slice(0, 300) }).where(eq(mcpServer.id, s.id));
     return { ok: true, tools };
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err);

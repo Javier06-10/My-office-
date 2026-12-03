@@ -182,3 +182,11 @@ export async function updateAgent(
     .set({ ...input, updatedAt: new Date() })
     .where(and(eq(agent.organizationId, organizationId), eq(agent.id, agentId)));
 }
+
+/** Solo los parámetros avanzados (permisos por herramienta, "permitir siempre" desde el chat…). */
+export async function updateAgentParams(organizationId: string, agentId: string, params: unknown) {
+  await db
+    .update(agent)
+    .set({ params, updatedAt: new Date() })
+    .where(and(eq(agent.organizationId, organizationId), eq(agent.id, agentId)));
+}

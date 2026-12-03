@@ -2,37 +2,59 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import type { ToolSet } from "ai";
 import { serverEnv } from "@/env";
+import { FORGET, listKnowledge, listMemories, memoryAndKnowledgePrompt, memoryTools, REMEMBER } from "@/lib/agent-memory";
 import { connectAgentMcp } from "@/lib/mcp";
+import { isToolBlocked, parseParams, toolNeedsApproval, type AgentParams } from "@/lib/providers/params";
 import { agentSkills, loadSkillTool } from "@/lib/skills";
 import { skillsIndexPrompt } from "@/lib/skills/parse";
 
 export const LOAD_SKILL = "load_skill";
+/** Herramientas propias de MyOficina que no tocan nada fuera del agente: nunca piden permiso. */
+const INTERNAL_TOOLS = new Set([LOAD_SKILL, REMEMBER, FORGET]);
 
 export type AgentToolkit = {
   tools: ToolSet;
-  /** Instrucciones completas: las del agente + índice de skills + avisos. */
+  /** Instrucciones completas: las del agente + conocimiento + memoria + índice de skills + avisos. */
   instructions: string;
   requiresApproval: (toolName: string) => boolean;
+  params: AgentParams;
   close: () => Promise<void>;
 };
 
-/** Herramientas de un agente (skills + MCP) e instrucciones. Cerrar con `close()` al terminar. */
+/**
+ * Cómo actúa con las herramientas. El usuario quiere que el agente sea autónomo al leer y que solo pida
+ * permiso para escribir o borrar; y que no lea lo que vulnere la privacidad de nadie.
+ */
+export const AUTONOMY_INSTRUCTIONS = `# Cómo usar tus herramientas
+- Actúa por tu cuenta para consultar, buscar y leer lo que te pidan: no preguntes antes de leer.
+- Crear, modificar o borrar algo que ya existe (un repositorio, una página, un registro) requiere el permiso del usuario: la plataforma se lo pide automáticamente; tú explica en una frase qué vas a hacer y por qué.
+- Si el usuario deniega una acción con un motivo o te da datos corregidos, adáptate y vuelve a intentarlo con ellos.
+- Privacidad: no busques, recopiles ni cruces datos personales de terceros (direcciones, teléfonos, documentos, salud, finanzas…) sin una base legítima; respeta el RGPD y leyes equivalentes. Si una petición lo exige, dilo y propone una alternativa.`;
+
+/** Herramientas de un agente (skills, memoria y MCP) e instrucciones. Cerrar con `close()` al terminar. */
 export async function buildAgentToolkit(
   organizationId: string,
-  agent: { id: string; systemPrompt: string },
+  agent: { id: string; systemPrompt: string; params?: unknown },
   extraInstructions = "",
 ): Promise<AgentToolkit> {
-  const [skills, mcp] = await Promise.all([
+  const params = parseParams(agent.params);
+  const [skills, mcp, memories, knowledge] = await Promise.all([
     agentSkills(organizationId, agent.id),
     connectAgentMcp(organizationId, agent.id),
+    listMemories(organizationId, agent.id),
+    listKnowledge(organizationId, agent.id),
   ]);
-  const tools: ToolSet = { ...mcp.tools };
-  if (skills.length) tools[LOAD_SKILL] = loadSkillTool(skills);
+  const all: ToolSet = { ...mcp.tools, ...memoryTools(organizationId, agent.id) };
+  if (skills.length) all[LOAD_SKILL] = loadSkillTool(skills);
+  // Las bloqueadas para este agente ni se le ofrecen.
+  const tools: ToolSet = Object.fromEntries(Object.entries(all).filter(([name]) => !isToolBlocked(params, name)));
 
   const instructions = [
     agent.systemPrompt,
     extraInstructions,
+    memoryAndKnowledgePrompt(memories, knowledge),
     skillsIndexPrompt(skills),
+    Object.keys(mcp.tools).length ? AUTONOMY_INSTRUCTIONS : "",
     mcp.failed.length
       ? `Aviso: no se pudo conectar con estos servidores de herramientas: ${mcp.failed.join(", ")}.`
       : "",
@@ -44,8 +66,9 @@ export async function buildAgentToolkit(
   return {
     tools,
     instructions,
-    // load_skill es de solo lectura; el resto según la política de su servidor MCP.
-    requiresApproval: (name) => name !== LOAD_SKILL && mcp.requiresApproval(name),
+    params,
+    // Internas: nunca. El resto: lo que el usuario fijó para este agente o, si no, la regla del conector.
+    requiresApproval: (name) => !INTERNAL_TOOLS.has(name) && toolNeedsApproval(params, name, mcp.requiresApproval(name)),
     close: async () => {
       if (closed) return;
       closed = true;

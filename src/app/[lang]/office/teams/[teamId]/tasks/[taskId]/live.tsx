@@ -4,7 +4,7 @@ import { detailText } from "@/lib/office/details";
 import type { UIMessage } from "ai";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { asToolPart, ToolCall } from "@/components/tool-call";
+import { asToolPart, BulkApprovals, ToolCall, type DecideOptions } from "@/components/tool-call";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import type { AgentState, OfficeEvent } from "@/lib/office/events";
 import { stepApprovalsAction } from "../../../actions";
@@ -95,31 +95,38 @@ export function StepApprovals({
   t: Dictionary["chat"]["tools"];
 }) {
   const router = useRouter();
-  const [decisions, setDecisions] = useState<Record<string, boolean>>({});
+  const [decisions, setDecisions] = useState<Record<string, { approved: boolean; reason?: string }>>({});
   const [pending, start] = useTransition();
   const parts = message.parts.map(asToolPart).filter((p) => p !== null);
   const pendingIds = parts.filter((p) => p.state === "approval-requested" && p.approval).map((p) => p.approval!.id);
 
-  const decide = (id: string, approved: boolean) => {
-    const next = { ...decisions, [id]: approved };
+  const submit = (next: typeof decisions) => {
     setDecisions(next);
     if (pendingIds.every((pid) => pid in next)) {
       start(async () => {
-        await stepApprovalsAction({ stepId, decisions: pendingIds.map((pid) => ({ id: pid, approved: next[pid] })) });
+        await stepApprovalsAction({ stepId, decisions: pendingIds.map((pid) => ({ id: pid, ...next[pid] })) });
         router.refresh();
       });
     }
   };
+  const decide = (id: string, approved: boolean, opts?: DecideOptions) => submit({ ...decisions, [id]: { approved, ...(opts?.reason ? { reason: opts.reason } : {}) } });
+  const undecided = pendingIds.filter((id) => !(id in decisions));
 
   return (
     <div>
       {parts.map((p) => {
         const decided = p.approval && p.approval.id in decisions;
         const view = decided
-          ? { ...p, state: "approval-responded", approval: { ...p.approval!, approved: decisions[p.approval!.id] } }
+          ? { ...p, state: "approval-responded", approval: { ...p.approval!, ...decisions[p.approval!.id] } }
           : p;
         return <ToolCall key={p.toolCallId} part={view} t={t} busy={pending} onDecide={decide} />;
       })}
+      <BulkApprovals
+        count={undecided.length}
+        busy={pending}
+        t={t}
+        onAll={(approved) => submit({ ...decisions, ...Object.fromEntries(undecided.map((id) => [id, { approved }])) })}
+      />
     </div>
   );
 }

@@ -174,8 +174,10 @@ export const mcpServer = pgTable(
     encryptedHeaders: text("encrypted_headers"),
     /** Nombres de las cabeceras guardadas (sin valores), para mostrarlas. */
     headerNames: text("header_names").notNull().default(""),
-    /** `always`: toda herramienta pide aprobación. `read_only_auto`: las marcadas solo-lectura no. */
-    approvalMode: text("approval_mode").notNull().default("always"),
+    /** `read_only_auto` (autónomo): lee solo y pide permiso para escribir o borrar. `always`: todo pide permiso. */
+    approvalMode: text("approval_mode").notNull().default("read_only_auto"),
+    /** Nombres de sus herramientas (de la última prueba), para elegir permisos por herramienta en cada agente. */
+    toolNames: jsonb("tool_names").$type<string[]>().notNull().default([]),
     /** Conector del catálogo del que sale (`notion`, `linear`…) o null si es personalizado. */
     catalogId: text("catalog_id"),
     /** `headers` (clave o token en cabecera, o ninguna) | `oauth` (inicio de sesión con el servicio). */
@@ -495,4 +497,41 @@ export const teamMcpServer = pgTable(
       .references(() => mcpServer.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.teamId, t.mcpServerId] }), index("team_mcp_server_mcp_server_id_idx").on(t.mcpServerId)],
+);
+
+/** Memoria de un agente: notas que guarda él mismo (herramienta `remember`) o el usuario, y que ve en cada chat. */
+export const agentMemory = pgTable(
+  "agent_memory",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    /** `agent` (la guardó él) | `user` (la escribió una persona). */
+    source: text("source").notNull().default("agent"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("agent_memory_agent_id_idx").on(t.agentId), index("agent_memory_organization_id_idx").on(t.organizationId)],
+);
+
+/** Conocimiento fijo de un agente: textos de referencia (guía de marca, normas…) que tiene siempre presentes. */
+export const agentKnowledge = pgTable(
+  "agent_knowledge",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    content: text("content").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("agent_knowledge_agent_id_idx").on(t.agentId), index("agent_knowledge_organization_id_idx").on(t.organizationId)],
 );

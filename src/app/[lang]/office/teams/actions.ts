@@ -171,12 +171,12 @@ export async function cancelTaskAction(fd: FormData) {
 
 export async function stepApprovalsAction(input: {
   stepId: string;
-  decisions: { id: string; approved: boolean }[];
+  decisions: { id: string; approved: boolean; reason?: string }[];
 }): Promise<"ok" | "error"> {
   const parsed = z
     .object({
       stepId: uuid,
-      decisions: z.array(z.object({ id: z.string().min(1).max(200), approved: z.boolean() })).min(1).max(50),
+      decisions: z.array(z.object({ id: z.string().min(1).max(200), approved: z.boolean(), reason: z.string().max(2000).optional() })).min(1).max(50),
     })
     .safeParse(input);
   if (!parsed.success) return "error";

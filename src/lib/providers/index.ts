@@ -8,6 +8,8 @@ import { serverEnv } from "@/env";
 import { decryptSecret, encryptSecret, keyHint, parseKey } from "@/lib/crypto";
 import { KEYED_PROVIDERS, type KeyedProviderId, type ProviderId } from "./catalog";
 import { createDemoModel } from "./demo-model";
+import { withFallback } from "./fallback";
+import { parseParams } from "./params";
 import { isDemoEnabled, PLATFORM_KEY_ENV, resolveKeySource, type KeySource } from "./resolve";
 
 function masterKey() {
@@ -95,8 +97,28 @@ export class MissingCredentialError extends Error {
  */
 export async function getLanguageModel(
   organizationId: string,
-  agent: { provider: string; model: string; name: string },
+  agent: { provider: string; model: string; name: string; params?: unknown },
 ) {
+  const primary = await baseModel(organizationId, agent);
+  // Modelo de respaldo (parámetros del agente): solo si está configurado, es distinto y tiene clave.
+  const p = parseParams(agent.params);
+  if (!p.fallbackProvider || !p.fallbackModel || (p.fallbackProvider === agent.provider && p.fallbackModel === agent.model)) return primary;
+  try {
+    const backup = await baseModel(organizationId, { provider: p.fallbackProvider, model: p.fallbackModel, name: agent.name });
+    return withFallback(primary, backup, (err) =>
+      console.warn("[providers] el modelo principal falló; se usa el de respaldo", {
+        agent: agent.name,
+        primary: `${agent.provider}/${agent.model}`,
+        fallback: `${p.fallbackProvider}/${p.fallbackModel}`,
+        error: err instanceof Error ? err.message.slice(0, 200) : String(err),
+      }),
+    );
+  } catch {
+    return primary;
+  }
+}
+
+async function baseModel(organizationId: string, agent: { provider: string; model: string; name: string }) {
   if (agent.provider === "demo") {
     if (!demoEnabled()) throw new MissingCredentialError("demo");
     return createDemoModel(agent.name);

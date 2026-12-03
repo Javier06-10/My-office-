@@ -3,7 +3,6 @@ import {
   createIdGenerator,
   createUIMessageStreamResponse,
   generateId,
-  isStepCount,
   streamText,
   toUIMessageStream,
   type UIMessage,
@@ -17,9 +16,11 @@ import {
   loadMessages,
   messageText,
   replaceMessage,
+  updateAgentParams,
 } from "@/lib/agents";
-import { applyApprovals, denyPending, pendingApprovalIds } from "@/lib/chat/approvals";
-import { isToolCallError, toolErrorText } from "@/lib/chat/run-turn";
+import { applyApprovals, denyPending, pendingApprovalIds, pendingToolNames } from "@/lib/chat/approvals";
+import { ATTACHMENT_LIMITS, checkAttachments, type FilePart } from "@/lib/chat/attachments";
+import { isToolCallError, toolErrorText, turnStopConditions } from "@/lib/chat/run-turn";
 import { getOrgContext } from "@/lib/org-context";
 import { getLanguageModel, MissingCredentialError } from "@/lib/providers";
 import { callSettings, DEFAULTS, parseParams } from "@/lib/providers/params";
@@ -37,14 +38,35 @@ const body = z.union([
     message: z.object({
       role: z.literal("user"),
       parts: z
-        .array(z.object({ type: z.literal("text"), text: z.string().min(1).max(20_000) }))
+        .array(
+          z.union([
+            z.object({ type: z.literal("text"), text: z.string().min(1).max(ATTACHMENT_LIMITS.maxTextChars + 20_000) }),
+            z.object({
+              type: z.literal("file"),
+              mediaType: z.string().max(100),
+              filename: z.string().max(200).optional(),
+              url: z.string().max(Math.ceil(ATTACHMENT_LIMITS.maxBytes * 1.4) + 200),
+            }),
+          ]),
+        )
         .min(1)
-        .max(10),
+        .max(14),
     }),
   }),
   z.object({
     conversationId: z.string().uuid(),
-    approvals: z.array(z.object({ id: z.string().min(1).max(200), approved: z.boolean() })).min(1).max(50),
+    approvals: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(200),
+          approved: z.boolean(),
+          reason: z.string().max(2000).optional(),
+          /** "Permitir siempre": esta herramienta deja de pedir permiso para este agente. */
+          remember: z.boolean().optional(),
+        }),
+      )
+      .min(1)
+      .max(50),
   }),
 ]);
 
@@ -84,6 +106,15 @@ export async function POST(req: Request) {
     if (!last || last.role !== "assistant") return fail(409, "no_pending_approval");
     const applied = applyApprovals(last, parsed.data.approvals);
     if (!applied.ok) return fail(409, applied.error);
+    // "Permitir siempre": se guarda en los permisos del agente (revocable en su configuración).
+    const names = pendingToolNames(last);
+    const remembered = parsed.data.approvals.filter((a) => a.remember && a.approved).map((a) => names.get(a.id)).filter((n): n is string => Boolean(n));
+    if (remembered.length) {
+      const current = parseParams(agent.params);
+      const toolPolicy = { ...(current.toolPolicy ?? {}), ...Object.fromEntries(remembered.map((n) => [n, "allow" as const])) };
+      await updateAgentParams(ctx.organizationId, agent.id, { ...current, toolPolicy });
+      agent.params = { ...current, toolPolicy };
+    }
     continuing = applied.message;
     await replaceMessage(conversation.id, continuing);
     history = [...stored.slice(0, -1), continuing];
@@ -94,6 +125,9 @@ export async function POST(req: Request) {
       prefix[prefix.length - 1] = denyPending(last);
       await replaceMessage(conversation.id, prefix[prefix.length - 1]);
     }
+    const files = parsed.data.message.parts.filter((p): p is FilePart => p.type === "file");
+    const check = checkAttachments(files);
+    if (!check.ok) return fail(400, `attachment_${check.error}`);
     // El id del mensaje del usuario lo pone el servidor: no se confía en ids que manda el cliente.
     const userMessage: UIMessage = { id: generateId(), role: "user", parts: parsed.data.message.parts };
     await appendMessages(conversation.id, [userMessage], messageText(userMessage).slice(0, 80));
@@ -121,7 +155,7 @@ export async function POST(req: Request) {
       ...(hasTools
         ? {
             tools,
-            stopWhen: isStepCount(params.maxSteps ?? MAX_STEPS),
+            stopWhen: turnStopConditions(params.maxSteps ?? MAX_STEPS, params.tokenBudget),
             toolApproval: ({ toolCall }) =>
               toolCall.toolName !== PROPOSE_TASK && kit.requiresApproval(toolCall.toolName) ? { type: "user-approval" as const } : "not-applicable",
             experimental_toolApprovalSecret: approvalSecret(),

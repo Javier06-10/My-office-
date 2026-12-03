@@ -8,10 +8,19 @@ import {
   streamText,
   toUIMessageStream,
   type LanguageModel,
+  type StopCondition,
   type TextStreamPart,
   type ToolSet,
   type UIMessage,
 } from "ai";
+import { usedTokens } from "@/lib/providers/params";
+
+/** Cuándo para un turno con herramientas: al llegar al máximo de pasos o al gastar el presupuesto de tokens. */
+export function turnStopConditions(maxSteps: number, tokenBudget?: number) {
+  const conditions: StopCondition<ToolSet>[] = [isStepCount(maxSteps)];
+  if (tokenBudget) conditions.push(({ steps }) => usedTokens(steps) >= tokenBudget);
+  return conditions;
+}
 
 export type TurnOptions = {
   model: LanguageModel;
@@ -22,6 +31,8 @@ export type TurnOptions = {
   approvalSecret: string | Uint8Array;
   temperature?: number;
   maxSteps?: number;
+  /** Tokens máximos del turno (parámetro del agente): al pasarlos, termina tras el paso en curso. */
+  tokenBudget?: number;
   /** Parámetros avanzados del agente (esfuerzo, longitud, top-p…): ver lib/providers/params.ts. */
   settings?: ReturnType<typeof import("@/lib/providers/params").callSettings>;
   abortSignal?: AbortSignal;
@@ -47,7 +58,7 @@ export async function runAgentTurn(o: TurnOptions): Promise<UIMessage[]> {
     ...(hasTools
       ? {
           tools: o.tools,
-          stopWhen: isStepCount(o.maxSteps ?? 8),
+          stopWhen: turnStopConditions(o.maxSteps ?? 8, o.tokenBudget),
           toolApproval: ({ toolCall }) =>
             o.requiresApproval(toolCall.toolName) ? { type: "user-approval" as const } : "not-applicable",
           experimental_toolApprovalSecret: o.approvalSecret,

@@ -4,7 +4,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { agent as agentTable, officeEvent, task as taskTable, taskStep, team as teamTable } from "@/db/schema";
 import { REASONING_DETAIL } from "./details";
-import { callSettings, parseParams } from "@/lib/providers/params";
+import { callSettings, isToolBlocked, parseParams, toolNeedsApproval } from "@/lib/providers/params";
 import { approvalSecret, buildAgentToolkit } from "@/lib/agent-tools";
 import { applyApprovals, pendingApprovalIds, type ApprovalDecision } from "@/lib/chat/approvals";
 import { runAgentTurn, textOf } from "@/lib/chat/run-turn";
@@ -290,12 +290,13 @@ export async function handleStep(stepId: string) {
         fallbackUserId: t.createdBy,
       });
     }
-    const tools = { ...kit.tools, ...(gh?.tools ?? {}), ...(ws ? { bash: ws.bash } : {}) };
+    const ghTools = Object.fromEntries(Object.entries(gh?.tools ?? {}).filter(([name]) => !isToolBlocked(kit.params, name)));
+    const tools = { ...kit.tools, ...ghTools, ...(ws ? { bash: ws.bash } : {}) };
     const requiresApproval = (name: string) => {
       if (ws && name === "bash") return false;
       // Modo autónomo con herramientas: el usuario eligió expresamente no aprobar cada herramienta.
       if (team?.autonomous && team.autoApproveTools) return false;
-      if (gh && name.startsWith("github__")) return gh.requiresApproval(name);
+      if (gh && name.startsWith("github__")) return toolNeedsApproval(kit.params, name, gh.requiresApproval(name));
       return kit.requiresApproval(name);
     };
     const messages = await runAgentTurn({
@@ -309,6 +310,7 @@ export async function handleStep(stepId: string) {
       approvalSecret: approvalSecret(),
       settings: callSettings(agent),
       maxSteps: parseParams(agent.params).maxSteps,
+      tokenBudget: parseParams(agent.params).tokenBudget,
       abortSignal: controller.signal,
       onChunk: (chunk) => {
         if (chunk.type === "tool-call") {

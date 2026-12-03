@@ -1,11 +1,11 @@
 "use client";
 
-import { Cpu, Gauge, Loader2, Sparkles, Wand2 } from "lucide-react";
+import { Cpu, Gauge, LifeBuoy, Loader2, Sparkles, Timer, Wand2 } from "lucide-react";
 import { useActionState, useState } from "react";
 import { ProviderModelFields } from "@/components/provider-model-fields";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
-import type { ProviderId } from "@/lib/providers/catalog";
+import { PROVIDER_LABELS, SUGGESTED_MODELS, type ProviderId } from "@/lib/providers/catalog";
 import { EFFORTS, OUTPUT_TOKENS, PRESETS, VERBOSITIES, type AgentParams } from "@/lib/providers/params";
 import { saveAgentConfigAction, suggestPromptAction, type AgentConfigState } from "./actions";
 
@@ -226,6 +226,81 @@ export function AgentConfigForm({ lang, agent, providers, t }: { lang: Locale; a
           </label>
         </div>
         {agent.provider === "anthropic" && <p className="text-xs text-muted">{t.temperatureNote}</p>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            {t.topK}
+            <input name="topK" type="number" min={1} max={500} value={params.topK ?? ""} onChange={(e) => set({ topK: numberOrUndefined(e.target.value) })} placeholder={t.temperatureDefault} className={field} />
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            {t.stopSequences}
+            <textarea
+              name="stopSequences"
+              rows={2}
+              value={(params.stopSequences ?? []).join("\n")}
+              onChange={(e) => set({ stopSequences: e.target.value ? e.target.value.split("\n").slice(0, 4) : undefined })}
+              placeholder={t.stopSequencesHint}
+              className={`${field} font-mono text-xs`}
+            />
+          </label>
+        </div>
+      </fieldset>
+
+      {/* Límites y modelo de respaldo */}
+      <fieldset className="flex flex-col gap-4 rounded-xl border border-border bg-background/50 p-4">
+        <legend className="flex items-center gap-2 px-1 text-sm font-medium">
+          <Timer aria-hidden className="h-4 w-4 text-accent" /> {t.limits}
+        </legend>
+        <p className="-mt-2 text-xs text-muted">{t.limitsHint}</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            {t.timeoutSeconds}
+            <input name="timeoutSeconds" type="number" min={10} max={3600} value={params.timeoutSeconds ?? ""} onChange={(e) => set({ timeoutSeconds: numberOrUndefined(e.target.value) })} placeholder={t.noLimit} className={field} />
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            {t.tokenBudget}
+            <input name="tokenBudget" type="number" min={1000} max={5_000_000} step={1000} value={params.tokenBudget ?? ""} onChange={(e) => set({ tokenBudget: numberOrUndefined(e.target.value) })} placeholder={t.noLimit} className={field} />
+          </label>
+        </div>
+        <div className="flex items-center gap-2 text-sm font-medium">
+          <LifeBuoy aria-hidden className="h-4 w-4 text-accent" /> {t.fallback}
+        </div>
+        <p className="-mt-3 text-xs text-muted">{t.fallbackHint}</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            {t.provider}
+            <select
+              name="fallbackProvider"
+              value={params.fallbackProvider ?? ""}
+              onChange={(e) => set({ fallbackProvider: (e.target.value || undefined) as AgentParams["fallbackProvider"], fallbackModel: e.target.value ? SUGGESTED_MODELS[e.target.value as ProviderId][0] : undefined })}
+              className={field}
+            >
+              <option value="">{t.noFallback}</option>
+              {providers
+                .filter((p): p is "anthropic" | "openai" => p === "anthropic" || p === "openai")
+                .map((p) => (
+                  <option key={p} value={p}>
+                    {PROVIDER_LABELS[p]}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            {t.model}
+            <input
+              name="fallbackModel"
+              list={`fallback-models-${agent.id}`}
+              disabled={!params.fallbackProvider}
+              value={params.fallbackModel ?? ""}
+              onChange={(e) => set({ fallbackModel: e.target.value || undefined })}
+              className={`${field} font-mono disabled:opacity-50`}
+            />
+            <datalist id={`fallback-models-${agent.id}`}>
+              {(params.fallbackProvider ? SUGGESTED_MODELS[params.fallbackProvider] : []).map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </label>
+        </div>
       </fieldset>
 
       {state.status !== "idle" && (

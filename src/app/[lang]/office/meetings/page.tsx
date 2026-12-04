@@ -57,7 +57,7 @@ async function Meetings({ lang, dict }: { lang: Locale; dict: Dictionary }) {
 
       <PresidentCard
         lang={lang}
-        president={president ? { name: president.name, color: resolveAppearance(president.id, president.appearance).color, model: president.model } : null}
+        president={president ? { id: president.id, name: president.name, color: resolveAppearance(president.id, president.appearance).color, model: president.model } : null}
         agents={agents.map((a) => ({ id: a.id, name: a.name }))}
         providers={providers}
         canManage={canManage(ctx)}

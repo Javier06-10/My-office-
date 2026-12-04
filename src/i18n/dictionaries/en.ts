@@ -364,6 +364,8 @@ const en: Dictionary = {
     subtitle: "The Presidency gathers the teams you choose, hears each area's view and proposes a decision with tasks. You can step in any time and you decide at the end.",
     president: "Presidency",
     noPresident: "No president yet",
+    talkToPresident: "Talk to the Presidency",
+    presidentPowers: "It has access to every connector and repository, and can give a team a connector or a repository and assign it tasks.",
     presidentHint: "Appoint who will chair the meetings: opens the topic, gives each attendee the floor and proposes a decision.",
     createPresident: "Appoint a new president",
     presidentName: "Name",

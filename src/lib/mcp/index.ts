@@ -93,7 +93,7 @@ export type AgentToolGroup = { serverId: string; serverName: string; viaTeam: bo
  * mismo nombre que verá el modelo (`<prefijo>__<tool>`). Sale de la lista guardada en la última prueba de
  * cada conector: sin red.
  */
-export async function agentToolCatalog(organizationId: string, agentId: string): Promise<AgentToolGroup[]> {
+export async function agentToolCatalog(organizationId: string, agentId: string, opts: { allConnectors?: boolean } = {}): Promise<AgentToolGroup[]> {
   const own = await db
     .select({ s: mcpServer })
     .from(agentMcpServer)
@@ -105,8 +105,11 @@ export async function agentToolCatalog(organizationId: string, agentId: string):
     .innerJoin(teamMcpServer, eq(teamMcpServer.teamId, teamMember.teamId))
     .innerJoin(mcpServer, eq(mcpServer.id, teamMcpServer.mcpServerId))
     .where(and(eq(teamMember.agentId, agentId), eq(mcpServer.organizationId, organizationId)));
-  const ownIds = new Set(own.map((r) => r.s.id));
-  const byId = new Map([...own, ...viaTeams].map((r) => [r.s.id, r.s]));
+  const everything = opts.allConnectors
+    ? (await db.select().from(mcpServer).where(eq(mcpServer.organizationId, organizationId))).map((s) => ({ s }))
+    : [];
+  const ownIds = new Set([...own, ...everything].map((r) => r.s.id));
+  const byId = new Map([...own, ...viaTeams, ...everything].map((r) => [r.s.id, r.s]));
   const used = new Set<string>();
   return [...byId.values()].map((s) => {
     let prefix = serverPrefix(s.name);
@@ -131,7 +134,15 @@ export type AgentMcpTools = {
  * Cada petición de red pasa por `guarded-fetch`: bloquea IPs privadas/loopback/metadata (SSRF), DNS
  * rebinding y redirecciones. Un servidor que falla no tumba el chat: se omite.
  */
-export async function connectAgentMcp(organizationId: string, agentId: string): Promise<AgentMcpTools> {
+export async function connectAgentMcp(
+  organizationId: string,
+  agentId: string,
+  opts: { allConnectors?: boolean } = {},
+): Promise<AgentMcpTools> {
+  // Presidencia: todos los conectores de la organización, estén asignados o no.
+  const everything = opts.allConnectors
+    ? (await db.select().from(mcpServer).where(eq(mcpServer.organizationId, organizationId))).map((s) => ({ mcp_server: s }))
+    : [];
   // Conectores del propio agente + los de los equipos a los que pertenece (sin repetir).
   const own = await db
     .select()
@@ -144,7 +155,7 @@ export async function connectAgentMcp(organizationId: string, agentId: string): 
     .innerJoin(teamMcpServer, eq(teamMcpServer.teamId, teamMember.teamId))
     .innerJoin(mcpServer, eq(mcpServer.id, teamMcpServer.mcpServerId))
     .where(and(eq(teamMember.agentId, agentId), eq(mcpServer.organizationId, organizationId)));
-  const byId = new Map([...own, ...viaTeams].map((r) => [r.mcp_server.id, r]));
+  const byId = new Map([...own, ...viaTeams, ...everything].map((r) => [r.mcp_server.id, r]));
   // Los que esperan a que alguien inicie sesión no se intentan (fallarían igualmente).
   const servers = [...byId.values()].filter((r) => r.mcp_server.status !== "needs_auth");
 

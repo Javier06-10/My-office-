@@ -1,6 +1,7 @@
 "use client";
 
-import { Crown, Gavel, Loader2 } from "lucide-react";
+import { Crown, Gavel, Loader2, MessageSquare } from "lucide-react";
+import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 import { CategoryIcon } from "@/components/category-icon";
 import { ProviderModelFields } from "@/components/provider-model-fields";
@@ -23,7 +24,7 @@ export function PresidentCard({
   providerLabels,
 }: {
   lang: Locale;
-  president: { name: string; color: string; model: string } | null;
+  president: { id: string; name: string; color: string; model: string } | null;
   agents: { id: string; name: string }[];
   providers: ProviderId[];
   canManage: boolean;
@@ -63,6 +64,17 @@ export function PresidentCard({
         )}
       </div>
       {!president && <p className="text-sm text-muted">{t.presidentHint}</p>}
+      {president && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href={`/${lang}/office/agents/${president.id}`}
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#b45309] px-3 py-1.5 text-sm font-medium text-white hover:opacity-90"
+          >
+            <MessageSquare aria-hidden className="h-4 w-4" /> {t.talkToPresident}
+          </Link>
+          <span className="text-xs text-muted">{t.presidentPowers}</span>
+        </div>
+      )}
       {saved && !open && (
         <p role="status" className="text-sm text-muted">
           {t.saved}

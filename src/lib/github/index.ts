@@ -231,6 +231,18 @@ export async function installationToken(cfg: GitHubConfig, installationId: strin
   return r.token;
 }
 
+/** Repos a los que tiene acceso una instalación de la App (con su token, sin limitar a un repo). */
+export async function listInstallationRepos(cfg: GitHubConfig, installationId: string): Promise<RepoSummary[]> {
+  const token = await installationToken(cfg, installationId, { readOnly: true });
+  const out: RepoSummary[] = [];
+  for (let page = 1; page <= 5; page++) {
+    const r = await ghJson<{ repositories: ApiRepo[] }>(fetchFn, `/installation/repositories?per_page=100&page=${page}`, token);
+    out.push(...r.repositories.map(toSummary));
+    if (r.repositories.length < 100) break;
+  }
+  return out.sort((a, b) => (b.pushedAt ?? "").localeCompare(a.pushedAt ?? ""));
+}
+
 /** Token para operar en el repo de un equipo, solo si la instalación está vinculada a la organización. */
 export async function teamGitHubToken(
   organizationId: string,

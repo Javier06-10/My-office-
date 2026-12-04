@@ -36,15 +36,22 @@ export async function buildAgentToolkit(
   organizationId: string,
   agent: { id: string; systemPrompt: string; params?: unknown },
   extraInstructions = "",
+  opts: {
+    /** Presidencia: todos los conectores de la organización. */
+    allConnectors?: boolean;
+    /** Herramientas propias de MyOficina (gestión de la Presidencia), con su regla de aprobación. */
+    extraTools?: ToolSet;
+    extraRequiresApproval?: (name: string) => boolean;
+  } = {},
 ): Promise<AgentToolkit> {
   const params = parseParams(agent.params);
   const [skills, mcp, memories, knowledge] = await Promise.all([
     agentSkills(organizationId, agent.id),
-    connectAgentMcp(organizationId, agent.id),
+    connectAgentMcp(organizationId, agent.id, { allConnectors: opts.allConnectors }),
     listMemories(organizationId, agent.id),
     listKnowledge(organizationId, agent.id),
   ]);
-  const all: ToolSet = { ...mcp.tools, ...memoryTools(organizationId, agent.id) };
+  const all: ToolSet = { ...mcp.tools, ...(opts.extraTools ?? {}), ...memoryTools(organizationId, agent.id) };
   if (skills.length) all[LOAD_SKILL] = loadSkillTool(skills);
   // Las bloqueadas para este agente ni se le ofrecen.
   const tools: ToolSet = Object.fromEntries(Object.entries(all).filter(([name]) => !isToolBlocked(params, name)));
@@ -54,7 +61,7 @@ export async function buildAgentToolkit(
     extraInstructions,
     memoryAndKnowledgePrompt(memories, knowledge),
     skillsIndexPrompt(skills),
-    Object.keys(mcp.tools).length ? AUTONOMY_INSTRUCTIONS : "",
+    Object.keys(mcp.tools).length || opts.extraTools ? AUTONOMY_INSTRUCTIONS : "",
     mcp.failed.length
       ? `Aviso: no se pudo conectar con estos servidores de herramientas: ${mcp.failed.join(", ")}.`
       : "",
@@ -68,7 +75,11 @@ export async function buildAgentToolkit(
     instructions,
     params,
     // Internas: nunca. El resto: lo que el usuario fijó para este agente o, si no, la regla del conector.
-    requiresApproval: (name) => !INTERNAL_TOOLS.has(name) && toolNeedsApproval(params, name, mcp.requiresApproval(name)),
+    requiresApproval: (name) => {
+      if (INTERNAL_TOOLS.has(name)) return false;
+      const byDefault = opts.extraTools && name in opts.extraTools ? (opts.extraRequiresApproval?.(name) ?? true) : mcp.requiresApproval(name);
+      return toolNeedsApproval(params, name, byDefault);
+    },
     close: async () => {
       if (closed) return;
       closed = true;

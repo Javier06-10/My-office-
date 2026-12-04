@@ -9,6 +9,8 @@ import {
 } from "ai";
 import { z } from "zod";
 import { approvalSecret, buildAgentToolkit } from "@/lib/agent-tools";
+import { getPresident } from "@/lib/board";
+import { PRESIDENT_POWERS_INSTRUCTIONS, presidentToolNeedsApproval, presidentTools } from "@/lib/office/president-tools";
 import {
   appendMessages,
   getAgent,
@@ -137,7 +139,16 @@ export async function POST(req: Request) {
   history = history.slice(-(params.historyLimit ?? HISTORY_LIMIT));
 
   // --- Herramientas: skills (load_skill) + servidores MCP del agente ---
-  const kit = await buildAgentToolkit(ctx.organizationId, agent);
+  // La Presidencia tiene acceso a todo: todos los conectores y las herramientas de gestión de la oficina.
+  const isPresident = (await getPresident(ctx.organizationId))?.id === agent.id;
+  const kit = await buildAgentToolkit(
+    ctx.organizationId,
+    agent,
+    isPresident ? PRESIDENT_POWERS_INSTRUCTIONS : "",
+    isPresident
+      ? { allConnectors: true, extraTools: presidentTools(ctx.organizationId, ctx.userId), extraRequiresApproval: presidentToolNeedsApproval }
+      : {},
+  );
   // Si el agente está (o acaba de estar) en una tarea, sabe de qué va para poder contarlo. Y conoce los
   // equipos: puede proponer convertir la charla en una tarea (propose_task no crea nada: lo confirma el usuario).
   const [work, teams] = await Promise.all([agentWork(ctx.organizationId, agent.id), assignableTeams(ctx.organizationId)]);

@@ -367,6 +367,8 @@ const es = {
     subtitle: "La Presidencia reúne a los equipos que elijas, escucha la opinión de cada área y te propone una decisión con tareas. Tú intervienes cuando quieras y decides al final.",
     president: "Presidencia",
     noPresident: "Aún no hay presidente",
+    talkToPresident: "Hablar con la Presidencia",
+    presidentPowers: "Tiene acceso a todos los conectores y repositorios, y puede dar a un equipo un conector o un repositorio y encargarle tareas.",
     presidentHint: "Nombra a quien moderará las juntas: abre el tema, da la palabra a cada asistente y te propone una decisión.",
     createPresident: "Nombrar un presidente nuevo",
     presidentName: "Nombre",

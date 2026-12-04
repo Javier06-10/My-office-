@@ -7,6 +7,7 @@ import type { Dictionary } from "@/i18n/dictionaries/es";
 import { getAgent } from "@/lib/agents";
 import { agentMcpServerIds, agentToolCatalog, listMcpServers } from "@/lib/mcp";
 import { listKnowledge, listMemories } from "@/lib/agent-memory";
+import { getPresident } from "@/lib/board";
 import { KnowledgePanel, MemoryPanel, ToolPermissions } from "./agent-capabilities";
 import { canManage } from "@/lib/org-context";
 import { requireOrg } from "@/lib/session";
@@ -54,7 +55,7 @@ async function Content({
     listMcpServers(ctx.organizationId),
     agentMcpServerIds(ctx.organizationId, agent.id),
     availableProviders(ctx.organizationId),
-    agentToolCatalog(ctx.organizationId, agent.id),
+    getPresident(ctx.organizationId).then((p) => agentToolCatalog(ctx.organizationId, agent.id, { allConnectors: p?.id === agent.id })),
     listMemories(ctx.organizationId, agent.id),
     listKnowledge(ctx.organizationId, agent.id),
   ]);

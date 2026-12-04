@@ -6,7 +6,17 @@ Marketing…), añade equipos de agentes preconfigurados y hazlos más profesion
 
 *Your office, organized by departments, staffed by AI agent teams. Open source (AGPL-3.0).*
 
-> Estado: **MVP (fase 5)**: oficina visual en vivo; departamento de Programación que trabaja en tu repo dentro de un sandbox y propone pull requests (GitHub App); agentes con chat, skills y MCP con aprobación humana. Plan completo en [docs/plan.md](docs/plan.md).
+> Estado: **MVP ampliado (fase 5 + extras)**, uso auto-alojado. Ya incluye:
+> - Oficina visual en vivo por departamentos, organigrama y equipos por categoría (programación, marketing…).
+> - Chat con cada agente: adjuntos (imágenes, PDF, texto), memoria entre conversaciones, conocimiento fijo y
+>   conversión de una charla en tarea para un equipo.
+> - Tareas de equipo con plan aprobado por ti, espacio de trabajo en sandbox y pull requests (GitHub App).
+> - **Conectores** (Notion, Linear, Stripe, GitHub, Exa…) por equipo, con inicio de sesión OAuth o clave.
+> - Autonomía controlada: los agentes leen solos y piden permiso para escribir; borrar o mover dinero pide
+>   permiso **siempre**.
+> - **Presidencia**: juntas de decisión con los equipos y gestión de la oficina (conectores, repos, tareas).
+>
+> Pendiente: la versión alojada (fase 6: planes, créditos y topes de coste). Plan completo en [docs/plan.md](docs/plan.md).
 
 ## Probarlo en local
 ```bash

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { sensitiveToolPrefixes } from "@/lib/connectors";
 import { Suspense } from "react";
 import { OfficeHeader } from "@/components/office-header";
 import type { Locale } from "@/i18n/config";
@@ -43,7 +44,7 @@ async function Content({
   const ctx = await requireOrg(lang);
   const conversation = await getConversation(ctx.organizationId, conversationId, ctx.userId);
   if (!conversation || conversation.agentId !== agentId) notFound();
-  const initialMessages = await loadMessages(conversation.id);
+  const [initialMessages, sensitivePrefixes] = await Promise.all([loadMessages(conversation.id), sensitiveToolPrefixes(ctx.organizationId)]);
   const initialPrompt = typeof q.q === "string" ? q.q.slice(0, 4000) : undefined;
 
   return (
@@ -62,6 +63,7 @@ async function Content({
           initialPrompt={initialPrompt}
           t={dict.chat}
           tp={dict.taskProposal}
+          sensitivePrefixes={sensitivePrefixes}
         />
       )}
     </AgentShell>

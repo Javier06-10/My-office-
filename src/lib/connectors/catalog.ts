@@ -40,6 +40,8 @@ export type CatalogEntry = {
   url: string;
   methods: AuthMethod[];
   availability: "ready" | "own_app" | "unavailable";
+  /** Mueve dinero o datos de clientes: sus acciones de escritura piden permiso siempre (sin «Permitir siempre»). */
+  sensitive?: boolean;
   /** Motivo, cuando no está disponible. */
   note?: Text;
   docsUrl: string;
@@ -173,6 +175,7 @@ export const CATALOG: CatalogEntry[] = [
     color: "#635bff",
     description: { es: "Clientes, pagos, productos y suscripciones.", en: "Customers, payments, products and subscriptions." },
     url: "https://mcp.stripe.com",
+    sensitive: true,
     methods: [{ kind: "oauth" }, { kind: "token", header: "Authorization", prefix: "Bearer ", helpUrl: "https://dashboard.stripe.com/apikeys", placeholder: "rk_…" }],
     availability: "ready",
     docsUrl: "https://docs.stripe.com/mcp",
@@ -184,6 +187,7 @@ export const CATALOG: CatalogEntry[] = [
     color: "#ff7a59",
     description: { es: "Contactos, empresas y oportunidades del CRM.", en: "CRM contacts, companies and deals." },
     url: "https://mcp.hubspot.com",
+    sensitive: true,
     methods: [{ kind: "own_app", helpUrl: "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server" }],
     availability: "own_app",
     note: { es: "HubSpot exige crear un «MCP auth app» en tu cuenta.", en: "HubSpot requires creating an “MCP auth app” in your account." },

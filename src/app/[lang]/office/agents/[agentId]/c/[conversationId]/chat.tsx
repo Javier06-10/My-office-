@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { Markdown } from "@/components/markdown";
 import { asToolPart, BulkApprovals, ToolCall, type ToolPartView } from "@/components/tool-call";
 import { ATTACHMENT_LIMITS, ATTACHMENT_TYPES, TEXT_EXTENSIONS } from "@/lib/chat/attachments";
+import { isAlwaysAskTool } from "@/lib/mcp/policy";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 
 /** Conversaciones cuyo primer mensaje ya se envió (sobrevive a los remontajes del componente). */
@@ -27,6 +28,8 @@ type Props = {
   compact?: boolean;
   t: Dictionary["chat"];
   tp: Dictionary["taskProposal"];
+  /** Prefijos de conectores sensibles (dinero): sus escrituras no admiten «Permitir siempre». */
+  sensitivePrefixes?: string[];
 };
 
 type ErrorCode = keyof Dictionary["chat"]["errors"];
@@ -79,7 +82,7 @@ function CopyButton({ text, t }: { text: string; t: Dictionary["chat"] }) {
   );
 }
 
-export function Chat({ conversationId, agent, initialMessages, initialPrompt, compact = false, t, tp }: Props) {
+export function Chat({ conversationId, agent, initialMessages, initialPrompt, compact = false, t, tp, sensitivePrefixes = [] }: Props) {
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
@@ -331,7 +334,7 @@ export function Chat({ conversationId, agent, initialMessages, initialPrompt, co
                         part={tool}
                         t={t.tools}
                         busy={busy}
-                        canRemember
+                        canRemember={!isAlwaysAskTool(tool.toolName, sensitivePrefixes)}
                         onDecide={(id, approved, opts) => {
                           if (opts?.remember) remembered.current.add(id);
                           void addToolApprovalResponse({ id, approved, ...(opts?.reason ? { reason: opts.reason } : {}) });

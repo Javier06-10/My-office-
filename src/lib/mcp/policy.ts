@@ -99,3 +99,15 @@ export function needsApproval(mode: ApprovalMode, annotations: ToolAnnotations |
   if (mode === "always") return true;
   return classifyTool(toolName, annotations) !== "read";
 }
+
+/**
+ * Herramientas que SIEMPRE piden permiso, aunque el usuario haya marcado «Permitir siempre»: las que borran y
+ * las que escriben en un conector sensible (dinero: Stripe…). Motivo: un texto malicioso en un issue o una web
+ * podría inducir al agente a actuar (inyección de instrucciones); para lo irreversible, un humano confirma
+ * cada vez. `sensitivePrefixes`: prefijos de herramienta (`stripe`) de los conectores sensibles.
+ */
+export function isAlwaysAskTool(toolName: string, sensitivePrefixes: readonly string[]): boolean {
+  const kind = classifyTool(toolName);
+  if (kind === "destructive") return true;
+  return kind !== "read" && sensitivePrefixes.some((p) => toolName.startsWith(`${p}__`));
+}

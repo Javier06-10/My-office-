@@ -8,6 +8,7 @@ import { getAgent } from "@/lib/agents";
 import { agentMcpServerIds, agentToolCatalog, listMcpServers } from "@/lib/mcp";
 import { listKnowledge, listMemories } from "@/lib/agent-memory";
 import { getPresident } from "@/lib/board";
+import { sensitiveToolPrefixes } from "@/lib/connectors";
 import { KnowledgePanel, MemoryPanel, ToolPermissions } from "./agent-capabilities";
 import { canManage } from "@/lib/org-context";
 import { requireOrg } from "@/lib/session";
@@ -49,7 +50,7 @@ async function Content({
   if (!agent) notFound();
   if (!canManage(ctx)) redirect(`/${lang}/office/agents/${agent.id}`);
 
-  const [skills, linkedSkills, servers, linkedServers, providers, toolGroups, memories, knowledge] = await Promise.all([
+  const [skills, linkedSkills, servers, linkedServers, providers, toolGroups, memories, knowledge, sensitivePrefixes] = await Promise.all([
     listSkills(ctx.organizationId),
     agentSkills(ctx.organizationId, agent.id),
     listMcpServers(ctx.organizationId),
@@ -58,6 +59,7 @@ async function Content({
     getPresident(ctx.organizationId).then((p) => agentToolCatalog(ctx.organizationId, agent.id, { allConnectors: p?.id === agent.id })),
     listMemories(ctx.organizationId, agent.id),
     listKnowledge(ctx.organizationId, agent.id),
+    sensitiveToolPrefixes(ctx.organizationId),
   ]);
   const linkedSkillIds = new Set(linkedSkills.map((s) => s.id));
 
@@ -104,7 +106,7 @@ async function Content({
               checked: linkedServers.includes(s.id),
             }))}
           />
-          <ToolPermissions lang={lang} agentId={agent.id} groups={toolGroups} policy={parseParams(agent.params).toolPolicy ?? {}} t={dict.agentCapabilities} />
+          <ToolPermissions lang={lang} agentId={agent.id} groups={toolGroups} policy={parseParams(agent.params).toolPolicy ?? {}} sensitivePrefixes={sensitivePrefixes} t={dict.agentCapabilities} />
           <MemoryPanel
             lang={lang}
             agentId={agent.id}

@@ -10,6 +10,8 @@ import {
 import { z } from "zod";
 import { approvalSecret, buildAgentToolkit } from "@/lib/agent-tools";
 import { getPresident } from "@/lib/board";
+import { sensitiveToolPrefixes } from "@/lib/connectors";
+import { isAlwaysAskTool } from "@/lib/mcp/policy";
 import { PRESIDENT_POWERS_INSTRUCTIONS, presidentToolNeedsApproval, presidentTools } from "@/lib/office/president-tools";
 import {
   appendMessages,
@@ -25,7 +27,7 @@ import { ATTACHMENT_LIMITS, checkAttachments, type FilePart } from "@/lib/chat/a
 import { isToolCallError, toolErrorText, turnStopConditions } from "@/lib/chat/run-turn";
 import { getOrgContext } from "@/lib/org-context";
 import { getLanguageModel, MissingCredentialError } from "@/lib/providers";
-import { callSettings, DEFAULTS, parseParams } from "@/lib/providers/params";
+import { callSettings, DEFAULTS, parseParams, thinkingDropNotice } from "@/lib/providers/params";
 import { agentWork, workContextInstructions } from "@/lib/office/agent-live";
 import { assignableTeams, PROPOSE_TASK, proposalInstructions, proposeTaskTool } from "@/lib/chat/task-proposal";
 
@@ -110,7 +112,11 @@ export async function POST(req: Request) {
     if (!applied.ok) return fail(409, applied.error);
     // "Permitir siempre": se guarda en los permisos del agente (revocable en su configuración).
     const names = pendingToolNames(last);
-    const remembered = parsed.data.approvals.filter((a) => a.remember && a.approved).map((a) => names.get(a.id)).filter((n): n is string => Boolean(n));
+    const sensitive = await sensitiveToolPrefixes(ctx.organizationId);
+    const remembered = parsed.data.approvals
+      .filter((a) => a.remember && a.approved)
+      .map((a) => names.get(a.id))
+      .filter((n): n is string => Boolean(n) && !isAlwaysAskTool(n!, sensitive));
     if (remembered.length) {
       const current = parseParams(agent.params);
       const toolPolicy = { ...(current.toolPolicy ?? {}), ...Object.fromEntries(remembered.map((n) => [n, "allow" as const])) };
@@ -172,6 +178,10 @@ export async function POST(req: Request) {
             experimental_toolApprovalSecret: approvalSecret(),
           }
         : {}),
+      onStepEnd: (step) => {
+        const drop = thinkingDropNotice(step.response.headers);
+        if (drop) console.warn("[chat] Anthropic descartó un bloque de razonamiento (drop_block)", { agentId: agent.id, detail: drop.slice(0, 300) });
+      },
       onEnd: kit.close,
       onAbort: kit.close,
       onError: async ({ error }) => {

@@ -6,7 +6,7 @@ import { useRef, useState, useTransition, type ReactNode } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { KNOWLEDGE_LIMITS, MEMORY_LIMITS } from "@/lib/agent-memory-limits";
-import { classifyTool } from "@/lib/mcp/policy";
+import { classifyTool, isAlwaysAskTool } from "@/lib/mcp/policy";
 import type { ToolPolicy } from "@/lib/providers/params";
 import { humanizeTool } from "@/components/tool-call";
 import { addKnowledgeAction, addMemoryAction, deleteKnowledgeAction, deleteMemoryAction, saveToolPolicyAction } from "./actions";
@@ -35,7 +35,21 @@ function Section({ icon, title, hint, children }: { icon: ReactNode; title: stri
 const KIND_CLS = { read: "bg-[#e0f2fe] text-[#075985]", write: "bg-[#fef3c7] text-[#92400e]", destructive: "bg-[#fee2e2] text-[#991b1b]" } as const;
 
 /** Permiso por herramienta: por defecto (lee solo, pregunta al escribir), permitir siempre, preguntar o bloquear. */
-export function ToolPermissions({ lang, agentId, groups, policy, t }: { lang: Locale; agentId: string; groups: Group[]; policy: Record<string, ToolPolicy>; t: T }) {
+export function ToolPermissions({
+  lang,
+  agentId,
+  groups,
+  policy,
+  sensitivePrefixes,
+  t,
+}: {
+  lang: Locale;
+  agentId: string;
+  groups: Group[];
+  policy: Record<string, ToolPolicy>;
+  sensitivePrefixes: string[];
+  t: T;
+}) {
   const router = useRouter();
   const [value, setValue] = useState<Record<string, ToolPolicy>>(policy);
   const [saved, setSaved] = useState<"idle" | "ok" | "error">("idle");
@@ -51,6 +65,7 @@ export function ToolPermissions({ lang, agentId, groups, policy, t }: { lang: Lo
 
   return (
     <Section icon={<ShieldCheck aria-hidden className="h-4 w-4" />} title={t.permissions} hint={t.permissionsHint}>
+      <p className="-mt-2 text-xs text-muted">{t.lockedNote}</p>
       {groups.length === 0 ? (
         <p className="text-sm text-muted">{t.noConnectors}</p>
       ) : (
@@ -81,7 +96,9 @@ export function ToolPermissions({ lang, agentId, groups, policy, t }: { lang: Lo
                           className="rounded-md border border-border bg-background px-2 py-1 text-xs"
                         >
                           <option value="">{kind === "read" ? t.policyDefaultRead : t.policyDefaultWrite}</option>
-                          <option value="allow">{t.policy.allow}</option>
+                          <option value="allow" disabled={isAlwaysAskTool(tool.name, sensitivePrefixes)}>
+                            {isAlwaysAskTool(tool.name, sensitivePrefixes) ? t.policyLocked : t.policy.allow}
+                          </option>
                           <option value="ask">{t.policy.ask}</option>
                           <option value="block">{t.policy.block}</option>
                         </select>

@@ -1,4 +1,5 @@
 import "server-only";
+import { isAlwaysAskTool } from "@/lib/mcp/policy";
 import { generateText, Output, type UIMessage } from "ai";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
@@ -296,7 +297,7 @@ export async function handleStep(stepId: string) {
       if (ws && name === "bash") return false;
       // Modo autónomo con herramientas: el usuario eligió expresamente no aprobar cada herramienta.
       if (team?.autonomous && team.autoApproveTools) return false;
-      if (gh && name.startsWith("github__")) return toolNeedsApproval(kit.params, name, gh.requiresApproval(name));
+      if (gh && name.startsWith("github__")) return isAlwaysAskTool(name, []) || toolNeedsApproval(kit.params, name, gh.requiresApproval(name));
       return kit.requiresApproval(name);
     };
     const messages = await runAgentTurn({

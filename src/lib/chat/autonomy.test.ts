@@ -93,3 +93,24 @@ describe("adjuntos", () => {
     expect(checkAttachments(Array.from({ length: 5 }, () => ({ type: "file" as const, mediaType: "image/png", url: png(1) })))).toEqual({ ok: false, error: "count" });
   });
 });
+
+describe("lo irreversible pide permiso siempre", () => {
+  it("borrar o escribir en un conector de dinero no admite «Permitir siempre»; leer, sí", async () => {
+    const { isAlwaysAskTool } = await import("@/lib/mcp/policy");
+    const sensitive = ["stripe", "stripe_"];
+    expect(isAlwaysAskTool("github__delete_file", [])).toBe(true);
+    expect(isAlwaysAskTool("stripe__create_refund", sensitive)).toBe(true);
+    expect(isAlwaysAskTool("stripe_2__create_payment_link".replace("_2", "_"), sensitive)).toBe(true);
+    expect(isAlwaysAskTool("stripe__list_customers", sensitive)).toBe(false);
+    expect(isAlwaysAskTool("github__create_issue", sensitive)).toBe(false);
+    // Un conector que solo empieza igual ("stripely") no cuenta como Stripe.
+    expect(isAlwaysAskTool("stripely__create_x", sensitive)).toBe(false);
+  });
+
+  it("detecta el aviso de Anthropic de bloque de razonamiento descartado", async () => {
+    const { thinkingDropNotice } = await import("@/lib/providers/params");
+    expect(thinkingDropNotice({ "Anthropic-Thinking-Prefix-Mismatch": "kind=blocks_modified" })).toBe("kind=blocks_modified");
+    expect(thinkingDropNotice({ "content-type": "application/json" })).toBeNull();
+    expect(thinkingDropNotice(undefined)).toBeNull();
+  });
+});

@@ -577,6 +577,8 @@ const en: Dictionary = {
     policyDefaultRead: "Default (no prompt)",
     policyDefaultWrite: "Default (asks)",
     policy: { allow: "Always allow", ask: "Always ask", block: "Block" },
+    policyLocked: "Always allow (not available)",
+    lockedNote: "For safety, anything that deletes or writes to a money connector (Stripe, HubSpot) always asks: that way malicious text on a web page or an issue can't make the agent act on its own.",
     save: "Save permissions",
     saved: "Permissions saved.",
     error: "Couldn't save.",

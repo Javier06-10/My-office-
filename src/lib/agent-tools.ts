@@ -3,7 +3,9 @@ import { createHmac } from "node:crypto";
 import type { ToolSet } from "ai";
 import { serverEnv } from "@/env";
 import { FORGET, listKnowledge, listMemories, memoryAndKnowledgePrompt, memoryTools, REMEMBER } from "@/lib/agent-memory";
+import { sensitiveToolPrefixes } from "@/lib/connectors";
 import { connectAgentMcp } from "@/lib/mcp";
+import { isAlwaysAskTool } from "@/lib/mcp/policy";
 import { isToolBlocked, parseParams, toolNeedsApproval, type AgentParams } from "@/lib/providers/params";
 import { agentSkills, loadSkillTool } from "@/lib/skills";
 import { skillsIndexPrompt } from "@/lib/skills/parse";
@@ -45,11 +47,12 @@ export async function buildAgentToolkit(
   } = {},
 ): Promise<AgentToolkit> {
   const params = parseParams(agent.params);
-  const [skills, mcp, memories, knowledge] = await Promise.all([
+  const [skills, mcp, memories, knowledge, sensitive] = await Promise.all([
     agentSkills(organizationId, agent.id),
     connectAgentMcp(organizationId, agent.id, { allConnectors: opts.allConnectors }),
     listMemories(organizationId, agent.id),
     listKnowledge(organizationId, agent.id),
+    sensitiveToolPrefixes(organizationId),
   ]);
   const all: ToolSet = { ...mcp.tools, ...(opts.extraTools ?? {}), ...memoryTools(organizationId, agent.id) };
   if (skills.length) all[LOAD_SKILL] = loadSkillTool(skills);
@@ -77,6 +80,8 @@ export async function buildAgentToolkit(
     // Internas: nunca. El resto: lo que el usuario fijó para este agente o, si no, la regla del conector.
     requiresApproval: (name) => {
       if (INTERNAL_TOOLS.has(name)) return false;
+      // Borrar o mover dinero: siempre con permiso, aunque se marcara «Permitir siempre».
+      if (isAlwaysAskTool(name, sensitive)) return true;
       const byDefault = opts.extraTools && name in opts.extraTools ? (opts.extraRequiresApproval?.(name) ?? true) : mcp.requiresApproval(name);
       return toolNeedsApproval(params, name, byDefault);
     },

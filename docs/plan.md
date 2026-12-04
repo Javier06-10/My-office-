@@ -88,6 +88,7 @@ proveedores distintos de Anthropic/OpenAI.
 | 3 ✅ | Equipos y orquestación (cola en BD, plan aprobado por el usuario, pasos en orden, aprobación de herramientas) + **bus de eventos** (docs/eventos.md) | Varios agentes colaborando en una tarea (hecho 27-nov) |
 | 4 ✅ | **Oficina visual** (PixiJS, arte propio en código): plano por departamentos, avatares animados por estado, traspasos, panel del agente, vista de lista accesible, personalización de aspecto y salas | La oficina cobra vida (hecho 27-nov) |
 | 5 ✅ | Departamento Programación (plantilla de 4 agentes) + espacio de trabajo en sandbox (just-bash o Vercel Sandbox) + GitHub App + PR con aprobación | **MVP** (hecho 27-nov) |
+| 5+ ✅ | Fuera del plan original (28-nov → 4-dic): equipos por categoría y organigrama, chat ampliado (adjuntos, memoria, conocimiento fijo, chat → tarea), **juntas con la Presidencia**, **Conectores** (catálogo, OAuth, por equipo, GitHub App con un clic), autonomía al leer con aprobaciones claras, permisos por herramienta, límites por turno y modelo de respaldo, Presidencia con acceso total y gestión | Oficina utilizable a diario (auto-alojada) |
 | 6 | Versión alojada: planes, créditos, límites, cobro | Primeros clientes de pago |
 | 7 | Más departamentos (Vídeo, Marketing…) + plantillas compartibles | Crecimiento de la comunidad |
 
@@ -95,6 +96,19 @@ La fase 4 puede avanzar con eventos simulados mientras el motor real se construy
 eventos (estados y transiciones del agente) se define al inicio de la fase 3.
 
 ## 8. Riesgos a vigilar
+> Revisión del 4-dic-2026 (análisis de la Presidencia). Estado de cada punto:
+> - **Inyección de instrucciones** ✅ mitigado: borrar o escribir en un conector de dinero (Stripe, HubSpot)
+>   pide permiso siempre; «Permitir siempre» no vale para eso (servidor y UI).
+> - **Beta de Anthropic (`drop_block`)** ✅ vigilado: cuando Anthropic descarta un bloque de razonamiento queda
+>   en el log (`[chat]`/`[tareas] … drop_block`). Si aparece a menudo, investigar por qué cambia el historial.
+> - **Coste** ⚠️ pendiente (fase 6): hay topes por agente (tokens y tiempo por turno) pero no créditos ni
+>   corte por organización. Requisito antes de cualquier versión alojada.
+> - **Despliegue** ⚠️ pendiente: el worker corre dentro del proceso y PGlite solo admite uno; en producción,
+>   Postgres + un proceso worker aparte (`npm run worker`) en vez de serverless puro.
+> - **Revisión humana** ⚠️ pendiente: trabajar por ramas y pull requests revisados antes de `main`.
+> - **Credenciales de la GitHub App en fichero** ⚠️ aceptado en auto-alojado: van cifradas con
+>   `ENCRYPTION_KEY`; si la clave vive en el mismo servidor, protegen poco frente a quien entre en él. En
+>   producción, dar la App por variables de entorno de un gestor de secretos (mandan sobre el fichero).
 - **Coste en la versión alojada**: si la plataforma pone las claves, un usuario puede gastar mucho. Hacen falta
   créditos prepagados, topes por ejecución y corte automático desde el día uno de la fase 5.
 - **Seguridad de las claves** (auto-alojado): cifrarlas en reposo; nunca enviarlas al navegador.

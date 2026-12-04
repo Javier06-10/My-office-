@@ -580,6 +580,8 @@ const es = {
     policyDefaultRead: "Por defecto (sin preguntar)",
     policyDefaultWrite: "Por defecto (pregunta)",
     policy: { allow: "Permitir siempre", ask: "Preguntar siempre", block: "Bloquear" },
+    policyLocked: "Permitir siempre (no disponible)",
+    lockedNote: "Por seguridad, lo que borra algo o escribe en un conector de dinero (Stripe, HubSpot) pide permiso siempre: así un texto malicioso en una web o un issue no puede hacer que actúe solo.",
     save: "Guardar permisos",
     saved: "Permisos guardados.",
     error: "No se pudo guardar.",

@@ -13,7 +13,7 @@ import {
   type ToolSet,
   type UIMessage,
 } from "ai";
-import { usedTokens } from "@/lib/providers/params";
+import { thinkingDropNotice, usedTokens } from "@/lib/providers/params";
 
 /** Cuándo para un turno con herramientas: al llegar al máximo de pasos o al gastar el presupuesto de tokens. */
 export function turnStopConditions(maxSteps: number, tokenBudget?: number) {
@@ -55,6 +55,10 @@ export async function runAgentTurn(o: TurnOptions): Promise<UIMessage[]> {
     ...o.settings,
     abortSignal: o.abortSignal,
     onChunk: o.onChunk ? ({ chunk }) => o.onChunk!(chunk as TextStreamPart<ToolSet>) : undefined,
+    onStepEnd: (step) => {
+      const drop = thinkingDropNotice(step.response.headers);
+      if (drop) console.warn("[tareas] Anthropic descartó un bloque de razonamiento (drop_block)", { detail: drop.slice(0, 300) });
+    },
     ...(hasTools
       ? {
           tools: o.tools,

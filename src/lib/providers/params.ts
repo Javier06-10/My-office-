@@ -140,3 +140,16 @@ export function mergeTuning(current: AgentParams, tuning: AgentParams): AgentPar
   const kept = Object.fromEntries(Object.entries(current).filter(([k]) => !(TUNING_KEYS as readonly string[]).includes(k)));
   return { ...kept, ...tuning };
 }
+
+/** Cabecera con la que Anthropic informa de que un bloque de razonamiento no coincidía (y, con `drop_block`, se descartó). */
+export const THINKING_MISMATCH_HEADER = "anthropic-thinking-prefix-mismatch";
+
+/**
+ * Si en este paso Anthropic descartó un bloque de razonamiento (beta `drop_block`), lo deja en el log: es un
+ * apaño a una función beta que puede restar calidad sin que nadie lo note. Devuelve el detalle o null.
+ */
+export function thinkingDropNotice(headers: Record<string, string> | undefined): string | null {
+  if (!headers) return null;
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === THINKING_MISMATCH_HEADER);
+  return key ? headers[key] : null;
+}

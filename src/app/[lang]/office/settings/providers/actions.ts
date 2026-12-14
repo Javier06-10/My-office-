@@ -5,16 +5,17 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { isLocale } from "@/i18n/config";
 import { canManage, getOrgContext } from "@/lib/org-context";
-import { deleteCredential, saveCredential } from "@/lib/providers";
-import { isKeyedProvider } from "@/lib/providers/catalog";
+import { deleteCredential, saveCredential, validateProviderBaseUrl } from "@/lib/providers";
+import { isKeyedProvider, providerUsesBaseUrl } from "@/lib/providers/catalog";
 
-export type ProviderFormState = { status: "idle" | "saved" | "removed" | "invalid" | "forbidden" | "error" };
+export type ProviderFormState = { status: "idle" | "saved" | "removed" | "invalid" | "invalid_url" | "forbidden" | "error" };
 
 const input = z.object({
   lang: z.string().refine(isLocale),
   provider: z.string().refine(isKeyedProvider),
   intent: z.enum(["save", "remove"]),
   apiKey: z.string().optional(),
+  baseUrl: z.string().optional(),
 });
 
 export async function providerKeyAction(_prev: ProviderFormState, formData: FormData): Promise<ProviderFormState> {
@@ -23,6 +24,7 @@ export async function providerKeyAction(_prev: ProviderFormState, formData: Form
     provider: formData.get("provider"),
     intent: formData.get("intent"),
     apiKey: formData.get("apiKey") ?? undefined,
+    baseUrl: formData.get("baseUrl") ?? undefined,
   });
   if (!parsed.success) return { status: "invalid" };
   const { lang, provider, intent } = parsed.data;
@@ -34,6 +36,12 @@ export async function providerKeyAction(_prev: ProviderFormState, formData: Form
   try {
     if (intent === "remove") {
       await deleteCredential(ctx.organizationId, provider);
+    } else if (providerUsesBaseUrl(provider)) {
+      const cleanUrl = validateProviderBaseUrl(parsed.data.baseUrl ?? "");
+      if (!cleanUrl) return { status: "invalid_url" };
+      const apiKey = (parsed.data.apiKey ?? "").trim();
+      if (apiKey && (apiKey.length < 4 || apiKey.length > 500 || /\s/.test(apiKey))) return { status: "invalid" };
+      await saveCredential(ctx.organizationId, provider, apiKey, ctx.userId, cleanUrl);
     } else {
       const apiKey = (parsed.data.apiKey ?? "").trim();
       if (apiKey.length < 10 || apiKey.length > 500 || /\s/.test(apiKey)) return { status: "invalid" };

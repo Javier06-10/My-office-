@@ -5,7 +5,7 @@ import { useActionState, useState } from "react";
 import { ProviderModelFields } from "@/components/provider-model-fields";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
-import { PROVIDER_LABELS, SUGGESTED_MODELS, type ProviderId } from "@/lib/providers/catalog";
+import { isKeyedProvider, PROVIDER_LABELS, SUGGESTED_MODELS, type ProviderId } from "@/lib/providers/catalog";
 import { EFFORTS, OUTPUT_TOKENS, PRESETS, VERBOSITIES, type AgentParams } from "@/lib/providers/params";
 import { saveAgentConfigAction, suggestPromptAction, type AgentConfigState } from "./actions";
 
@@ -276,7 +276,7 @@ export function AgentConfigForm({ lang, agent, providers, t }: { lang: Locale; a
             >
               <option value="">{t.noFallback}</option>
               {providers
-                .filter((p): p is "anthropic" | "openai" => p === "anthropic" || p === "openai")
+                .filter(isKeyedProvider)
                 .map((p) => (
                   <option key={p} value={p}>
                     {PROVIDER_LABELS[p]}

@@ -41,6 +41,7 @@ async function Providers({ lang, t }: { lang: Locale; t: Dictionary["providers"]
           provider={s.provider}
           label={PROVIDER_LABELS[s.provider]}
           orgKeyHint={s.orgKeyHint}
+          orgBaseUrl={s.orgBaseUrl}
           hasPlatformKey={s.hasPlatformKey}
           canEdit={canEdit}
           t={t}

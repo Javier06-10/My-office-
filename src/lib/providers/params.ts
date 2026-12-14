@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { KEYED_PROVIDERS } from "./catalog";
 
 /**
  * Parámetros avanzados de un agente y su traducción a cada proveedor. Módulo puro (servidor y cliente).
@@ -36,7 +37,7 @@ export const agentParamsSchema = z.object({
     .optional(),
   timeoutSeconds: z.number().int().min(10).max(3600).optional(),
   tokenBudget: z.number().int().min(1000).max(5_000_000).optional(),
-  fallbackProvider: z.enum(["anthropic", "openai"]).optional(),
+  fallbackProvider: z.enum(KEYED_PROVIDERS).optional(),
   fallbackModel: z.string().min(1).max(100).optional(),
 });
 export type AgentParams = z.infer<typeof agentParamsSchema>;

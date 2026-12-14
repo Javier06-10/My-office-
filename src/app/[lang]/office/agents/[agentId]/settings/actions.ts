@@ -6,7 +6,7 @@ import { z } from "zod";
 import { isLocale } from "@/i18n/config";
 import { getAgent, setAgentAppearance, updateAgent, updateAgentParams } from "@/lib/agents";
 import { availableProviders } from "@/lib/providers";
-import { isProvider, isValidModelId } from "@/lib/providers/catalog";
+import { isProvider, isValidModelId, KEYED_PROVIDERS, type KeyedProviderId } from "@/lib/providers/catalog";
 import { EFFORTS, mergeTuning, parseParams, TOOL_POLICIES, VERBOSITIES, type AgentParams } from "@/lib/providers/params";
 import { addKnowledge, addMemory, deleteKnowledge, deleteMemory } from "@/lib/agent-memory";
 import { sensitiveToolPrefixes } from "@/lib/connectors";
@@ -80,7 +80,7 @@ const configInput = z.object({
   stopSequences: z.string().max(400),
   timeoutSeconds: z.union([z.literal(""), z.coerce.number().int().min(10).max(3600)]),
   tokenBudget: z.union([z.literal(""), z.coerce.number().int().min(1000).max(5_000_000)]),
-  fallbackProvider: z.union([z.literal(""), z.enum(["anthropic", "openai"])]),
+  fallbackProvider: z.union([z.literal(""), z.enum(KEYED_PROVIDERS)]),
   fallbackModel: z.string().trim().max(100),
 });
 
@@ -141,7 +141,7 @@ export async function saveAgentConfigAction(_prev: AgentConfigState, formData: F
     ...rest,
     ...(d.timeoutSeconds !== "" ? { timeoutSeconds: d.timeoutSeconds } : {}),
     ...(d.tokenBudget !== "" ? { tokenBudget: d.tokenBudget } : {}),
-    ...(fallbackOk ? { fallbackProvider: d.fallbackProvider as "anthropic" | "openai", fallbackModel: d.fallbackModel } : {}),
+    ...(fallbackOk ? { fallbackProvider: d.fallbackProvider as KeyedProviderId, fallbackModel: d.fallbackModel } : {}),
   };
   await updateAgent(ctx.organizationId, agent.id, {
     name,

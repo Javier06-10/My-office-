@@ -21,7 +21,13 @@ export function isDemoEnabled(flag: "true" | "false" | undefined, nodeEnv: strin
   return nodeEnv !== "production";
 }
 
-export const PLATFORM_KEY_ENV: Record<KeyedProviderId, "ANTHROPIC_API_KEY" | "OPENAI_API_KEY"> = {
+export const PLATFORM_KEY_ENV: Record<
+  KeyedProviderId,
+  "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "GOOGLE_API_KEY" | "OPENROUTER_API_KEY" | "OPENAI_COMPATIBLE_API_KEY"
+> = {
   anthropic: "ANTHROPIC_API_KEY",
   openai: "OPENAI_API_KEY",
+  google: "GOOGLE_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  "openai-compatible": "OPENAI_COMPATIBLE_API_KEY",
 };

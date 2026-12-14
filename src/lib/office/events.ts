@@ -43,7 +43,7 @@ export const TASK_TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
   running: ["awaiting_approval", "completed", "failed", "cancelled"],
   awaiting_approval: ["running", "cancelled", "failed"],
   completed: [],
-  failed: [],
+  failed: ["running"],
   cancelled: [],
 };
 
@@ -51,8 +51,9 @@ export function canTransition(from: TaskStatus, to: TaskStatus): boolean {
   return TASK_TRANSITIONS[from].includes(to);
 }
 
+/** Estados en los que la tarea está detenida (cierra SSE y oculta Cancelar). */
 export function isTerminal(s: TaskStatus): boolean {
-  return TASK_TRANSITIONS[s].length === 0;
+  return s === "completed" || s === "failed" || s === "cancelled";
 }
 
 /** Tipos de evento y su `payload`. */

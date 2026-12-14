@@ -228,4 +228,121 @@ describe("orquestador de tareas", { timeout: 20_000 }, () => {
     expect(await m.orch.cancelTask("otra-org", taskId)).toBe(false);
     expect(await m.teams.getTask("otra-org", taskId)).toBeNull();
   });
+
+  it("permite editar el plan antes de aprobarlo y rechaza agentes fuera del equipo", async () => {
+    const teamId = await newTeam();
+    const taskId = await m.orch.createTask(ORG, teamId, "u1", "Plan editable", "Encargo inicial");
+    await drain();
+
+    // Agente inexistente o ajeno al equipo → rechazado
+    expect(
+      await m.orch.updateTaskPlan(ORG, taskId, [{ title: "Mal", instructions: "x", agentId: "no-existe" }]),
+    ).toBe(false);
+
+    // Edición válida: solo 1 paso asignado a ag-dev
+    expect(
+      await m.orch.updateTaskPlan(ORG, taskId, [{ title: "Paso único", instructions: "Haz esto concreto", agentId: "ag-dev" }]),
+    ).toBe(true);
+
+    const steps = await m.teams.taskSteps(taskId);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ title: "Paso único", instructions: "Haz esto concreto", agentId: "ag-dev" });
+
+    expect(await m.orch.approvePlan(ORG, taskId)).toBe(true);
+    await drain();
+    expect((await m.teams.getTask(ORG, taskId))?.status).toBe("completed");
+    // Una vez completada ya no se puede editar el plan
+    expect(await m.orch.updateTaskPlan(ORG, taskId, [{ title: "Tarde", instructions: "x", agentId: "ag-dev" }])).toBe(false);
+  });
+
+  it("permite reintentar una tarea fallida desde el paso que falló sin repetir los completados", async () => {
+    const { eq } = await import("drizzle-orm");
+    const teamId = await newTeam();
+    const taskId = await m.orch.createTask(ORG, teamId, "u1", "Reintento", "Construir módulo");
+    await drain();
+    const steps = await m.teams.taskSteps(taskId);
+    // Simulamos paso 0 completado y paso 1 fallido
+    await m.db
+      .update(m.schema.taskStep)
+      .set({ status: "completed", output: "Arquitectura lista" })
+      .where(eq(m.schema.taskStep.id, steps[0].id));
+    await m.db
+      .update(m.schema.taskStep)
+      .set({ status: "failed" })
+      .where(eq(m.schema.taskStep.id, steps[1].id));
+    await m.db
+      .update(m.schema.task)
+      .set({ status: "failed", error: "Fallo temporal" })
+      .where(eq(m.schema.task.id, taskId));
+
+    expect(await m.orch.retryTaskFromFailedStep("otra-org", taskId, "Nota")).toBe(false);
+    expect(await m.orch.retryTaskFromFailedStep(ORG, taskId, "Usa el enfoque simple")).toBe(true);
+    await drain();
+
+    const finalTask = await m.teams.getTask(ORG, taskId);
+    const finalSteps = await m.teams.taskSteps(taskId);
+    expect(finalTask?.status).toBe("completed");
+    expect(finalTask?.error).toBeNull();
+    // El paso 0 conservó su output original y el paso 1 recibió la nota del usuario y terminó bien
+    expect(finalSteps[0].output).toBe("Arquitectura lista");
+    expect(finalSteps[1].status).toBe("completed");
+    expect(finalSteps[1].instructions).toContain("Usa el enfoque simple");
+  });
+
+  it("ejecuta ramas independientes en paralelo (DAG) y converge en el paso final", async () => {
+    const teamId = await newTeam();
+    const taskId = await m.orch.createTask(ORG, teamId, "u1", "DAG", "Análisis paralelo");
+    await drain();
+    expect(
+      await m.orch.updateTaskPlan(ORG, taskId, [
+        { title: "Rama A", instructions: "Investiga A", agentId: "ag-lider", dependsOn: [] },
+        { title: "Rama B", instructions: "Investiga B", agentId: "ag-dev", dependsOn: [] },
+        { title: "Síntesis", instructions: "Une A y B", agentId: "ag-lider", dependsOn: [0, 1] },
+      ]),
+    ).toBe(true);
+    await m.orch.approvePlan(ORG, taskId);
+    // Ambas ramas sin dependencias quedan encoladas inmediatamente
+    const j1 = await m.queue.claimNext();
+    const j2 = await m.queue.claimNext();
+    expect(j1?.type).toBe("task.step");
+    expect(j2?.type).toBe("task.step");
+    expect(j1?.payload.stepId).not.toBe(j2?.payload.stepId);
+    await m.orch.handleStep(String(j1!.payload.stepId));
+    await m.queue.completeJob(j1!.id);
+    // Tras completar solo Rama A, Síntesis aún no debe lanzarse
+    expect(await m.queue.claimNext()).toBeNull();
+    await m.orch.handleStep(String(j2!.payload.stepId));
+    await m.queue.completeJob(j2!.id);
+    // Ahora sí se lanza Síntesis y finaliza
+    await drain();
+    const finalTask = await m.teams.getTask(ORG, taskId);
+    const finalSteps = await m.teams.taskSteps(taskId);
+    expect(finalTask?.status).toBe("completed");
+    expect(finalSteps.every((s) => s.status === "completed")).toBe(true);
+  });
+
+  it("bucle de revisión (Dev ↔ Revisor): devuelve feedback y respeta MAX_REVIEW_ROUNDS", async () => {
+    const teamId = await newTeam();
+    // El modelo demo hace eco del brief (primeros 200 caracteres), así el revisor dispara CAMBIOS_REQUERIDOS.
+    const brief = "Implementar login\nCAMBIOS_REQUERIDOS: Falta validar email";
+    const taskId = await m.orch.createTask(ORG, teamId, "u1", "Revisión", brief);
+    await drain();
+    expect(
+      await m.orch.updateTaskPlan(ORG, taskId, [
+        { title: "Desarrollo", instructions: "Programa el login", agentId: "ag-dev", dependsOn: [] },
+        { title: "Revisión", instructions: "Revisa el login", agentId: "ag-lider", dependsOn: [0], reviewTarget: 0 },
+      ]),
+    ).toBe(true);
+    await m.orch.approvePlan(ORG, taskId);
+    await drain();
+
+    const finalTask = await m.teams.getTask(ORG, taskId);
+    const finalSteps = await m.teams.taskSteps(taskId);
+    expect(finalTask?.status).toBe("completed");
+    // Alcanza el tope de 2 rondas de corrección sin bucle infinito y el Dev recibió el feedback.
+    expect(finalSteps[1].reviewRounds).toBe(2);
+    expect(finalSteps[0].instructions).toContain("Ronda de corrección #1");
+    expect(finalSteps[0].instructions).toContain("Ronda de corrección #2");
+    expect(finalSteps[0].instructions).toContain("Falta validar email");
+  });
 });

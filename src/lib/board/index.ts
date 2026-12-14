@@ -1,14 +1,16 @@
 import "server-only";
-import { streamText } from "ai";
+import { isStepCount, streamText } from "ai";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { agent, boardMeeting, boardMeetingMessage, boardMeetingTeam, office, team, teamMember } from "@/db/schema";
+import { buildAgentToolkit } from "@/lib/agent-tools";
 import { createAgent, defaultOfficeId } from "@/lib/agents";
 import { resolveAppearance } from "@/lib/office/appearance";
 import { createTask } from "@/lib/office/orchestrator";
 import { getLanguageModel } from "@/lib/providers";
 import { callSettings } from "@/lib/providers/params";
 import { enqueue } from "@/lib/queue";
+import { recordUsage } from "@/lib/usage";
 import {
   mentionedSpeaker,
   opinionPrompt,
@@ -213,10 +215,19 @@ export async function addUserMessage(organizationId: string, userId: string, mee
   return true;
 }
 
-/** Decisión final: guarda el acta y crea las tareas aprobadas para los equipos de la junta. */
+/** Decisión final: cierra la junta de forma atómica y crea las tareas aprobadas (sin duplicados por doble clic). */
 export async function decideMeeting(organizationId: string, userId: string, meetingId: string, input: { decision: string; tasks: ProposedTask[] }) {
   const view = await meetingView(organizationId, meetingId);
   if (!view || view.meeting.status !== "awaiting_decision") return null;
+  const now = new Date();
+  // Transición atómica primero: si dos peticiones compiten, solo una cierra la junta y crea las tareas.
+  const closed = await db
+    .update(boardMeeting)
+    .set({ status: "closed", decision: input.decision, closedAt: now, updatedAt: now })
+    .where(and(eq(boardMeeting.id, meetingId), eq(boardMeeting.organizationId, organizationId), eq(boardMeeting.status, "awaiting_decision")))
+    .returning();
+  if (closed.length === 0) return null;
+
   const allowed = new Set(view.teams.map((t) => t.id));
   const created: { taskId: string; teamId: string; title: string }[] = [];
   for (const t of input.tasks.filter((x) => allowed.has(x.teamId))) {
@@ -225,7 +236,7 @@ export async function decideMeeting(organizationId: string, userId: string, meet
   }
   await db
     .update(boardMeeting)
-    .set({ status: "closed", decision: input.decision, createdTasks: created, closedAt: new Date(), updatedAt: new Date() })
+    .set({ createdTasks: created, updatedAt: new Date() })
     .where(eq(boardMeeting.id, meetingId));
   return created;
 }
@@ -269,23 +280,31 @@ async function lines(m: MeetingRow, userName: string): Promise<MeetingLine[]> {
     }));
 }
 
-/** Un participante habla: su texto se guarda mientras lo escribe (la sala lo ve en vivo). */
+/** Un participante habla: usa su memoria, conocimiento fijo y herramientas de solo lectura; su texto se guarda en vivo. */
 async function speak(m: MeetingRow, who: AgentRow, opts: { role: "president" | "agent"; phase: string; prompt: string; teamId?: string }) {
   const [msg] = await db
     .insert(boardMeetingMessage)
     .values({ meetingId: m.id, role: opts.role, agentId: who.id, teamId: opts.teamId ?? null, phase: opts.phase, content: "", status: "streaming" })
     .returning();
   let text = "";
+  // Un agente sin instrucciones propias recibe una mínima: algunos proveedores (Anthropic) rechazan un
+  // prompt de sistema vacío.
+  const own = who.systemPrompt.trim() || `Eres ${who.name}${who.description ? `, ${who.description}` : ""}.`;
+  const kit = await buildAgentToolkit(
+    m.organizationId,
+    { id: who.id, systemPrompt: own, params: who.params },
+    opts.role === "president" ? PRESIDENT_ROLE : "",
+    { allConnectors: opts.role === "president", readOnly: true },
+  );
+  const hasTools = Object.keys(kit.tools).length > 0;
   try {
-    // Un agente sin instrucciones propias recibe una mínima: algunos proveedores (Anthropic) rechazan un
-    // prompt de sistema vacío.
-    const own = who.systemPrompt.trim() || `Eres ${who.name}${who.description ? `, ${who.description}` : ""}.`;
     let failure: unknown = null;
     const result = streamText({
       model: await getLanguageModel(m.organizationId, who),
-      system: [own, opts.role === "president" ? PRESIDENT_ROLE : ""].filter(Boolean).join("\n\n"),
+      system: kit.instructions,
       prompt: opts.prompt,
       ...callSettings(who),
+      ...(hasTools ? { tools: kit.tools, stopWhen: isStepCount(4) } : {}),
       // Los errores del proveedor no cortan textStream (solo lo terminan): se recogen aquí.
       onError: ({ error }) => {
         failure = error;
@@ -300,6 +319,17 @@ async function speak(m: MeetingRow, who: AgentRow, opts: { role: "president" | "
       }
     }
     if (failure) throw failure;
+    await recordUsage({
+      organizationId: m.organizationId,
+      source: "meeting",
+      provider: who.provider,
+      model: who.model,
+      usage: await result.totalUsage,
+      agentId: who.id,
+      teamId: opts.teamId ?? null,
+      meetingId: m.id,
+      userId: m.createdBy,
+    });
     await db.update(boardMeetingMessage).set({ content: text || "(sin respuesta)", status: "done" }).where(eq(boardMeetingMessage.id, msg.id));
     return text;
   } catch (err) {
@@ -309,6 +339,8 @@ async function speak(m: MeetingRow, who: AgentRow, opts: { role: "president" | "
       .set({ content: text || "No pudo intervenir (revisa su proveedor y modelo).", status: "failed" })
       .where(eq(boardMeetingMessage.id, msg.id));
     throw err;
+  } finally {
+    await kit.close();
   }
 }
 

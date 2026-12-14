@@ -7,7 +7,7 @@ import { z } from "zod";
 import { isLocale } from "@/i18n/config";
 import en from "@/i18n/dictionaries/en";
 import es from "@/i18n/dictionaries/es";
-import { approvePlan, cancelTask, createTask, resolveStepApprovals } from "@/lib/office/orchestrator";
+import { approvePlan, cancelTask, createTask, resolveStepApprovals, retryTaskFromFailedStep, updateTaskPlan } from "@/lib/office/orchestrator";
 import {
   createDepartment,
   createTeam,
@@ -158,6 +158,56 @@ export async function approvePlanAction(fd: FormData) {
   if (!parsed.success) return;
   const ctx = await getOrgContext(await headers());
   if (ctx) await approvePlan(ctx.organizationId, parsed.data.taskId);
+  revalidatePath(`/${parsed.data.lang}/office/teams/${parsed.data.teamId}/tasks/${parsed.data.taskId}`);
+}
+
+export async function saveTaskPlanAction(input: {
+  lang: string;
+  teamId: string;
+  taskId: string;
+  steps: { title: string; instructions: string; agentId: string }[];
+  approve?: boolean;
+}): Promise<"ok" | "error"> {
+  const parsed = z
+    .object({
+      lang,
+      teamId: uuid,
+      taskId: uuid,
+      approve: z.boolean().optional(),
+      steps: z
+        .array(
+          z.object({
+            title: z.string().trim().min(1).max(120),
+            instructions: z.string().trim().min(1).max(4000),
+            agentId: z.string().min(1).max(100),
+          }),
+        )
+        .min(1)
+        .max(8),
+    })
+    .safeParse(input);
+  if (!parsed.success) return "error";
+  const ctx = await getOrgContext(await headers());
+  if (!ctx) return "error";
+  const ok = await updateTaskPlan(ctx.organizationId, parsed.data.taskId, parsed.data.steps);
+  if (!ok) return "error";
+  if (parsed.data.approve) await approvePlan(ctx.organizationId, parsed.data.taskId);
+  revalidatePath(`/${parsed.data.lang}/office/teams/${parsed.data.teamId}/tasks/${parsed.data.taskId}`);
+  return "ok";
+}
+
+export async function retryTaskAction(fd: FormData) {
+  const parsed = z
+    .object({ lang, teamId: uuid, taskId: uuid, note: z.string().max(1500).optional() })
+    .safeParse({
+      lang: fd.get("lang"),
+      teamId: fd.get("teamId"),
+      taskId: fd.get("taskId"),
+      note: typeof fd.get("note") === "string" ? fd.get("note") : undefined,
+    });
+  if (!parsed.success) return;
+  const ctx = await getOrgContext(await headers());
+  if (ctx) await retryTaskFromFailedStep(ctx.organizationId, parsed.data.taskId, parsed.data.note ?? "");
   revalidatePath(`/${parsed.data.lang}/office/teams/${parsed.data.teamId}/tasks/${parsed.data.taskId}`);
 }
 

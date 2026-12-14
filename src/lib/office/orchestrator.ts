@@ -10,17 +10,21 @@ import { approvalSecret, buildAgentToolkit } from "@/lib/agent-tools";
 import { applyApprovals, pendingApprovalIds, type ApprovalDecision } from "@/lib/chat/approvals";
 import { runAgentTurn, textOf } from "@/lib/chat/run-turn";
 import { getLanguageModel } from "@/lib/providers";
-import { enqueue } from "@/lib/queue";
+import { enqueue, enqueueUnique } from "@/lib/queue";
 import { canTransition, type OfficeEventPayloads, type OfficeEventType, type TaskStatus } from "./events";
 import {
   defaultPlan,
+  MAX_REVIEW_ROUNDS,
+  parseReviewFeedback,
   planPrompt,
   planSchema,
   preview,
   previewTail,
+  readySteps,
   toolSummary,
   sanitizePlan,
   stepPrompt,
+  stepsToResetForReview,
   summaryPrompt,
   type DoneStep,
   type Member,
@@ -28,6 +32,8 @@ import {
 import { teamMembers } from "./teams";
 import { connectGitHubMcp, githubMcpInstructions, type GitHubMcp } from "@/lib/github/mcp";
 import { captureWorkspace, openTaskPullRequest, prepareWorkspace, type PreparedWorkspace } from "@/lib/workspace";
+import { recordUsage } from "@/lib/usage";
+import { notifyOrgEvent, taskUrl } from "@/lib/automation/webhooks";
 
 /**
  * Orquestador de tareas de equipo. Cada fase es un trabajo de la cola (`task.plan`, `task.step`,
@@ -88,14 +94,23 @@ function publicError(err: unknown): string {
 async function failTask(t: TaskRow, err: unknown, agentId: string | null = null) {
   console.error("[orquestador] tarea fallida", { taskId: t.id, err });
   if (agentId) await emit(t, "agent.state", { state: "error" }, agentId);
-  await transition(t, "failed", { error: publicError(err) });
+  const message = publicError(err);
+  if (await transition(t, "failed", { error: message })) {
+    void notifyOrgEvent(t.organizationId, {
+      type: "task_failed",
+      title: `Tarea fallida · ${t.title}`,
+      body: message,
+      url: taskUrl(t.teamId, t.id),
+      taskId: t.id,
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------
 // API para las acciones del usuario
 // ---------------------------------------------------------------------------------------------------------
 
-export async function createTask(organizationId: string, teamId: string, userId: string, title: string, brief: string) {
+export async function createTask(organizationId: string, teamId: string, userId: string | null, title: string, brief: string) {
   const id = crypto.randomUUID();
   await db.insert(taskTable).values({ id, organizationId, teamId, createdBy: userId, title, brief, status: "planning" });
   await emit({ id, organizationId }, "task.status", { status: "planning", teamId });
@@ -108,14 +123,82 @@ export async function approvePlan(organizationId: string, taskId: string, auto =
   const t = await loadTask(taskId);
   if (!t || t.organizationId !== organizationId) return false;
   if (!(await transition(t, "running", {}, auto))) return false;
-  const [first] = await db
-    .select({ id: taskStep.id })
-    .from(taskStep)
-    .where(and(eq(taskStep.taskId, t.id), eq(taskStep.status, "pending")))
-    .orderBy(asc(taskStep.position))
-    .limit(1);
-  if (first) await enqueue("task.step", { stepId: first.id });
-  else await enqueue("task.finalize", { taskId: t.id });
+  const [team] = await db.select({ workspace: teamTable.workspace }).from(teamTable).where(eq(teamTable.id, t.teamId)).limit(1);
+  const steps = await db.select().from(taskStep).where(eq(taskStep.taskId, t.id)).orderBy(asc(taskStep.position));
+  const next = readySteps(steps, { serial: Boolean(team?.workspace) });
+  if (next.length > 0) {
+    for (const s of next) await enqueue("task.step", { stepId: s.id });
+  } else {
+    await enqueue("task.finalize", { taskId: t.id });
+  }
+  return true;
+}
+
+/** Edita los pasos de un plan antes de aprobarlo (solo en `awaiting_plan_approval` y con miembros del equipo). */
+export async function updateTaskPlan(
+  organizationId: string,
+  taskId: string,
+  steps: { title: string; instructions: string; agentId: string; dependsOn?: number[]; reviewTarget?: number | null }[],
+): Promise<boolean> {
+  const t = await loadTask(taskId);
+  if (!t || t.organizationId !== organizationId || t.status !== "awaiting_plan_approval") return false;
+  const members: Member[] = (await teamMembers(organizationId, t.teamId)).map((m) => ({
+    agentId: m.agentId,
+    name: m.name,
+    role: m.role,
+  }));
+  const clean = sanitizePlan({ steps }, members);
+  if (!clean || clean.length !== steps.length) return false;
+
+  const saved = await db.transaction(async (tx) => {
+    const [fresh] = await tx
+      .select({ status: taskTable.status })
+      .from(taskTable)
+      .where(and(eq(taskTable.id, t.id), eq(taskTable.organizationId, organizationId)))
+      .limit(1);
+    if (!fresh || fresh.status !== "awaiting_plan_approval") return false;
+    await tx.delete(taskStep).where(eq(taskStep.taskId, t.id));
+    await tx.insert(taskStep).values(
+      clean.map((s, i) => ({
+        id: crypto.randomUUID(),
+        taskId: t.id,
+        position: i,
+        agentId: s.agentId,
+        title: s.title,
+        instructions: s.instructions,
+        dependsOn: s.dependsOn ?? (i > 0 ? [i - 1] : []),
+        reviewTarget: s.reviewTarget ?? null,
+      })),
+    );
+    await tx.update(taskTable).set({ updatedAt: new Date() }).where(eq(taskTable.id, t.id));
+    return true;
+  });
+  return saved;
+}
+
+/**
+ * Reintenta una tarea fallida desde el paso que falló (conservando los pasos ya completados y los archivos del
+ * workspace). Permite añadir una nota opcional del usuario para corregir el rumbo.
+ */
+export async function retryTaskFromFailedStep(organizationId: string, taskId: string, note = ""): Promise<boolean> {
+  const t = await loadTask(taskId);
+  if (!t || t.organizationId !== organizationId || t.status !== "failed") return false;
+  const steps = await db.select().from(taskStep).where(eq(taskStep.taskId, t.id)).orderBy(asc(taskStep.position));
+  const target = steps.find((s) => s.status === "failed") ?? steps.find((s) => s.status === "pending");
+  if (!target) return false;
+  if (!(await transition(t, "running", { error: null }))) return false;
+
+  const extra = note.trim();
+  const nextInstructions = extra
+    ? `${target.instructions}\n\nNota del usuario para este reintento:\n${extra}`.slice(0, 4000)
+    : target.instructions;
+
+  await db
+    .update(taskStep)
+    .set({ status: "pending", output: null, messages: null, startedAt: null, finishedAt: null, instructions: nextInstructions })
+    .where(eq(taskStep.id, target.id));
+  await emit(t, "step.status", { stepId: target.id, status: "pending" });
+  await enqueue("task.step", { stepId: target.id });
   return true;
 }
 
@@ -183,12 +266,23 @@ export async function handlePlan(taskId: string) {
     // El modelo demo no sabe producir JSON: con él se usa el plan por defecto.
     await emit(t, "agent.state", { state: "thinking", detail: "plan" }, lead.id);
     try {
-      const { output } = await generateText({
+      const { output, totalUsage } = await generateText({
         model: await getLanguageModel(t.organizationId, lead),
         instructions: lead.systemPrompt || undefined,
         ...callSettings(lead),
         prompt: planPrompt(t.brief, members),
         output: Output.object({ schema: planSchema }),
+      });
+      await recordUsage({
+        organizationId: t.organizationId,
+        source: "task_plan",
+        provider: lead.provider,
+        model: lead.model,
+        usage: totalUsage,
+        agentId: lead.id,
+        teamId: t.teamId,
+        taskId: t.id,
+        userId: t.createdBy,
       });
       steps = sanitizePlan(output, members) ?? steps;
     } catch (err) {
@@ -205,11 +299,24 @@ export async function handlePlan(taskId: string) {
       agentId: s.agentId,
       title: s.title,
       instructions: s.instructions,
+      dependsOn: s.dependsOn ?? (i > 0 ? [i - 1] : []),
+      reviewTarget: s.reviewTarget ?? null,
     })),
   );
   if (!(await transition(t, "awaiting_plan_approval"))) return;
   // Modo autónomo: el equipo no espera a que el usuario apruebe el plan.
-  if (team.autonomous) await approvePlan(t.organizationId, t.id, true);
+  if (team.autonomous) {
+    await approvePlan(t.organizationId, t.id, true);
+  } else {
+    void notifyOrgEvent(t.organizationId, {
+      type: "approval_needed",
+      title: `Plan listo para aprobar · ${t.title}`,
+      body: `El equipo «${team.name}» propuso un plan de ${steps.length} pasos y espera tu aprobación.`,
+      url: taskUrl(t.teamId, t.id),
+      taskId: t.id,
+      teamName: team.name,
+    });
+  }
 }
 
 export async function handleStep(stepId: string) {
@@ -234,6 +341,22 @@ export async function handleStep(stepId: string) {
 
   // Reanudación tras aprobación: se continúa la conversación guardada del paso.
   const resuming = Array.isArray(step.messages) && (step.messages as UIMessage[]).length > 0;
+  // Reclamo atómico si es un paso nuevo: evita doble ejecución si dos ramas paralelas terminan a la vez.
+  if (!resuming) {
+    const claimed = await db
+      .update(taskStep)
+      .set({ status: "running", startedAt: step.startedAt ?? new Date() })
+      .where(and(eq(taskStep.id, step.id), eq(taskStep.status, "pending")))
+      .returning();
+    if (claimed.length === 0) return;
+  } else {
+    await db
+      .update(taskStep)
+      .set({ status: "running", startedAt: step.startedAt ?? new Date() })
+      .where(eq(taskStep.id, step.id));
+  }
+
+  const canRequestChanges = step.reviewTarget !== null && step.reviewRounds < MAX_REVIEW_ROUNDS;
   const history: UIMessage[] = resuming
     ? (step.messages as UIMessage[])
     : [
@@ -252,21 +375,32 @@ export async function handleStep(stepId: string) {
                 index: step.position,
                 title: step.title,
                 instructions: step.instructions,
+                canRequestChanges,
               }),
             },
           ],
         },
       ];
 
-  await db
-    .update(taskStep)
-    .set({ status: "running", startedAt: step.startedAt ?? new Date() })
-    .where(eq(taskStep.id, step.id));
   if (!resuming) await emit(t, "step.status", { stepId: step.id, status: "running" });
   await emit(t, "agent.state", { state: "thinking" }, agent.id);
 
   const controller = new AbortController();
   running.set(t.id, controller);
+  // Cancelación multi-proceso: si el usuario cancela desde la web mientras corre un worker aparte, abortamos el turno.
+  const cancelWatch = setInterval(() => {
+    if (controller.signal.aborted) return;
+    void db
+      .select({ status: taskTable.status })
+      .from(taskTable)
+      .where(eq(taskTable.id, t.id))
+      .limit(1)
+      .then(([row]) => {
+        if (!row || row.status === "cancelled") controller.abort();
+      })
+      .catch(() => {});
+  }, 3000);
+  cancelWatch.unref?.();
   const [team] = await db.select().from(teamTable).where(eq(teamTable.id, t.teamId)).limit(1);
   let ws: PreparedWorkspace | null = null;
   let gh: GitHubMcp | null = null;
@@ -295,9 +429,15 @@ export async function handleStep(stepId: string) {
     const tools = { ...kit.tools, ...ghTools, ...(ws ? { bash: ws.bash } : {}) };
     const requiresApproval = (name: string) => {
       if (ws && name === "bash") return false;
-      // Modo autónomo con herramientas: el usuario eligió expresamente no aprobar cada herramienta.
+      // Borrar o mover dinero pide permiso SIEMPRE, incluso con modo autónomo + autoApproveTools.
+      if (kit.isAlwaysAsk(name)) return true;
+      if (gh && name.startsWith("github__")) {
+        if (isAlwaysAskTool(name, [])) return true;
+        if (team?.autonomous && team.autoApproveTools) return false;
+        return toolNeedsApproval(kit.params, name, gh.requiresApproval(name));
+      }
+      // Modo autónomo con herramientas: el usuario eligió expresamente no aprobar herramientas no destructivas.
       if (team?.autonomous && team.autoApproveTools) return false;
-      if (gh && name.startsWith("github__")) return isAlwaysAskTool(name, []) || toolNeedsApproval(kit.params, name, gh.requiresApproval(name));
       return kit.requiresApproval(name);
     };
     const messages = await runAgentTurn({
@@ -313,6 +453,18 @@ export async function handleStep(stepId: string) {
       maxSteps: parseParams(agent.params).maxSteps,
       tokenBudget: parseParams(agent.params).tokenBudget,
       abortSignal: controller.signal,
+      onUsage: (usage) =>
+        recordUsage({
+          organizationId: t.organizationId,
+          source: "task_step",
+          provider: agent.provider,
+          model: agent.model,
+          usage,
+          agentId: agent.id,
+          teamId: t.teamId,
+          taskId: t.id,
+          userId: t.createdBy,
+        }),
       onChunk: (chunk) => {
         if (chunk.type === "tool-call") {
           const needsApproval = requiresApproval(chunk.toolName);
@@ -354,7 +506,16 @@ export async function handleStep(stepId: string) {
       await db.update(taskStep).set({ status: "awaiting_approval", messages }).where(eq(taskStep.id, step.id));
       await emit(fresh, "step.status", { stepId: step.id, status: "awaiting_approval" });
       await emit(fresh, "agent.state", { state: "waiting_approval" }, agent.id);
-      await transition(fresh, "awaiting_approval");
+      if (await transition(fresh, "awaiting_approval")) {
+        void notifyOrgEvent(fresh.organizationId, {
+          type: "approval_needed",
+          title: `Permiso pendiente · ${fresh.title}`,
+          body: `${agent.name} pide permiso para ejecutar una herramienta en el paso «${step.title}».`,
+          url: taskUrl(fresh.teamId, fresh.id),
+          taskId: fresh.id,
+          teamName: team?.name,
+        });
+      }
       return;
     }
 
@@ -367,14 +528,53 @@ export async function handleStep(stepId: string) {
     await emit(fresh, "step.output", { stepId: step.id, preview: preview(output) }, agent.id);
     await emit(fresh, "agent.state", { state: "done" }, agent.id);
 
-    const next = all.find((s) => s.position > step.position && s.status === "pending");
-    if (next) {
-      if (next.agentId) {
-        await emit(fresh, "handoff", { fromAgentId: agent.id, toAgentId: next.agentId, stepId: next.id }, agent.id);
+    const freshSteps = await db.select().from(taskStep).where(eq(taskStep.taskId, t.id)).orderBy(asc(taskStep.position));
+
+    // Bucle de revisión real (Dev ↔ Revisor/Tester): si pide cambios y quedan rondas, devolvemos al paso objetivo.
+    const feedback = canRequestChanges ? parseReviewFeedback(output) : null;
+    const targetStep = feedback !== null && step.reviewTarget !== null ? freshSteps.find((s) => s.position === step.reviewTarget) : null;
+    if (feedback && targetStep) {
+      const round = step.reviewRounds + 1;
+      const toReset = stepsToResetForReview(freshSteps, targetStep.position, step.position);
+      await db.transaction(async (tx) => {
+        for (const r of toReset) {
+          const isTarget = r.id === targetStep.id;
+          const isReviewer = r.id === step.id;
+          const nextInstructions = isTarget
+            ? `${r.instructions}\n\nRonda de corrección #${round} (feedback de ${agent.name}):\n${feedback}`.slice(0, 4000)
+            : r.instructions;
+          await tx
+            .update(taskStep)
+            .set({
+              status: "pending",
+              messages: null,
+              startedAt: null,
+              finishedAt: null,
+              instructions: nextInstructions,
+              ...(isReviewer ? { reviewRounds: round } : {}),
+            })
+            .where(eq(taskStep.id, r.id));
+        }
+      });
+      for (const r of toReset) await emit(fresh, "step.status", { stepId: r.id, status: "pending" });
+      if (targetStep.agentId) {
+        await emit(fresh, "handoff", { fromAgentId: agent.id, toAgentId: targetStep.agentId, stepId: targetStep.id }, agent.id);
       }
-      await enqueue("task.step", { stepId: next.id });
-    } else {
-      await enqueue("task.finalize", { taskId: t.id });
+      await enqueue("task.step", { stepId: targetStep.id });
+      return;
+    }
+
+    // Plan DAG: encolamos todos los pasos listos sin duplicar los que ya están en cola/curso.
+    const nextReady = readySteps(freshSteps, { serial: Boolean(team?.workspace) });
+    if (nextReady.length > 0) {
+      for (const next of nextReady) {
+        const added = await enqueueUnique("task.step", { stepId: next.id });
+        if (added && next.agentId) {
+          await emit(fresh, "handoff", { fromAgentId: agent.id, toAgentId: next.agentId, stepId: next.id }, agent.id);
+        }
+      }
+    } else if (freshSteps.every((s) => s.status === "completed" || s.status === "skipped")) {
+      await enqueueUnique("task.finalize", { taskId: t.id });
     }
   } catch (err) {
     const fresh = await loadTask(t.id);
@@ -383,6 +583,7 @@ export async function handleStep(stepId: string) {
     await emit(t, "step.status", { stepId: step.id, status: "failed" });
     await failTask(fresh ?? t, err, agent.id);
   } finally {
+    clearInterval(cancelWatch);
     running.delete(t.id);
     await kit.close();
     await ws?.sandbox.close().catch(() => {});
@@ -408,11 +609,22 @@ export async function handleFinalize(taskId: string) {
   if (lead && lead.provider !== "demo") {
     await emit(t, "agent.state", { state: "thinking", detail: "resumen" }, lead.id);
     try {
-      const { text } = await generateText({
+      const { text, totalUsage } = await generateText({
         model: await getLanguageModel(t.organizationId, lead),
         instructions: lead.systemPrompt || undefined,
         ...callSettings(lead),
         prompt: summaryPrompt(t.brief, done),
+      });
+      await recordUsage({
+        organizationId: t.organizationId,
+        source: "task_summary",
+        provider: lead.provider,
+        model: lead.model,
+        usage: totalUsage,
+        agentId: lead.id,
+        teamId: t.teamId,
+        taskId: t.id,
+        userId: t.createdBy,
       });
       if (text.trim()) result = text.trim();
     } catch (err) {
@@ -422,8 +634,18 @@ export async function handleFinalize(taskId: string) {
   }
   if (!(await transition(t, "completed", { result }))) return;
   // PR automático solo si el equipo lo eligió; si no, lo abre el usuario con un botón (aprobación).
+  let prUrl: string | undefined;
   if ((team?.autoPr || team?.autonomous) && team.repoFullName) {
     const pr = await openTaskPullRequest(t.organizationId, t.id);
-    if (!pr.ok) console.error("[orquestador] no se pudo abrir el PR automático", { taskId, error: pr.error });
+    if (pr.ok) prUrl = pr.url;
+    else console.error("[orquestador] no se pudo abrir el PR automático", { taskId, error: pr.error });
   }
+  void notifyOrgEvent(t.organizationId, {
+    type: "task_completed",
+    title: `Tarea completada · ${t.title}`,
+    body: prUrl ? `${preview(result, 240)}\nPR: ${prUrl}` : preview(result, 240),
+    url: taskUrl(t.teamId, t.id),
+    taskId: t.id,
+    teamName: team?.name,
+  });
 }

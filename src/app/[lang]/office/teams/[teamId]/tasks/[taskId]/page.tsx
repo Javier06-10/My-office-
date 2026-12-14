@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, RotateCcw } from "lucide-react";
 import type { UIMessage } from "ai";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,15 +11,15 @@ import { getDictionary, getLocale } from "@/i18n/dictionaries";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { listAgents } from "@/lib/agents";
 import { isTerminal, type StepStatus, type TaskStatus } from "@/lib/office/events";
-import { getTask, taskSteps } from "@/lib/office/teams";
+import { getTask, getTeam, taskSteps, teamMembers } from "@/lib/office/teams";
 import { requireOrg } from "@/lib/session";
-import { approvePlanAction, cancelTaskAction, openPullRequestAction } from "../../../actions";
+import { approvePlanAction, cancelTaskAction, openPullRequestAction, retryTaskAction } from "../../../actions";
 import { ChangesView } from "@/components/changes-view";
 import { TaskFiles } from "@/components/task-files";
 import { extractCodeFiles } from "@/lib/workspace/preview";
-import { getTeam } from "@/lib/office/teams";
 import { taskChanges } from "@/lib/workspace";
 import { LiveActivity, StepApprovals } from "./live";
+import { PlanEditor } from "./plan-editor";
 
 export default async function TaskPage({ params, searchParams }: PageProps<"/[lang]/office/teams/[teamId]/tasks/[taskId]">) {
   const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
@@ -50,10 +50,11 @@ async function Content({
   const ctx = await requireOrg(lang);
   const task = await getTask(ctx.organizationId, taskId);
   if (!task || task.teamId !== teamId) notFound();
-  const [steps, agents, team, changes, q] = await Promise.all([
+  const [steps, agents, team, members, changes, q] = await Promise.all([
     taskSteps(task.id),
     listAgents(ctx.organizationId),
     getTeam(ctx.organizationId, teamId),
+    teamMembers(ctx.organizationId, teamId),
     taskChanges(task.id),
     searchParams,
   ]);
@@ -102,10 +103,36 @@ async function Content({
       </section>
 
       {status === "planning" && <p className="text-sm text-muted">{t.planningHint}</p>}
-      {status === "failed" && task.error && (
-        <p role="alert" className="text-sm text-danger">
-          {t.error}: {task.error}
-        </p>
+      {status === "failed" && (
+        <section className="flex flex-col gap-3 rounded-xl border border-danger/40 bg-surface p-4">
+          {task.error && (
+            <p role="alert" className="text-sm text-danger">
+              {t.error}: {task.error}
+            </p>
+          )}
+          {steps.some((s) => s.status === "failed" || s.status === "pending") && (
+            <form action={retryTaskAction} className="flex flex-col gap-2">
+              {hidden}
+              <label className="text-xs font-medium text-muted">{t.retryTitle}</label>
+              <textarea
+                name="note"
+                rows={2}
+                maxLength={1500}
+                placeholder={t.retryNotePlaceholder}
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+              />
+              <div>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground"
+                >
+                  <RotateCcw aria-hidden className="h-4 w-4" />
+                  {t.retryButton}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
       )}
 
       {steps.length > 0 && (
@@ -143,12 +170,24 @@ async function Content({
             })}
           </ol>
           {status === "awaiting_plan_approval" && (
-            <form action={approvePlanAction}>
-              {hidden}
-              <button type="submit" className="rounded-md bg-accent px-4 py-2 font-medium text-accent-foreground">
-                {t.approvePlan}
-              </button>
-            </form>
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <form action={approvePlanAction}>
+                  {hidden}
+                  <button type="submit" className="rounded-md bg-accent px-4 py-2 font-medium text-accent-foreground">
+                    {t.approvePlan}
+                  </button>
+                </form>
+                <PlanEditor
+                  lang={lang}
+                  teamId={teamId}
+                  taskId={task.id}
+                  initialSteps={steps.map((s) => ({ id: s.id, title: s.title, instructions: s.instructions, agentId: s.agentId }))}
+                  members={members.map((m) => ({ agentId: m.agentId, name: m.name, role: m.role }))}
+                  t={t}
+                />
+              </div>
+            </div>
           )}
         </section>
       )}

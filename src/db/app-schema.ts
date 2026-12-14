@@ -55,6 +55,8 @@ export const providerCredential = pgTable(
     encryptedKey: text("encrypted_key").notNull(),
     /** Últimos 4 caracteres, para reconocer la clave en pantalla sin descifrarla. */
     keyHint: text("key_hint").notNull(),
+    /** URL base opcional (para proveedores compatibles con OpenAI: Ollama, LM Studio, vLLM, DeepSeek…). */
+    baseUrl: text("base_url"),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -339,6 +341,12 @@ export const taskStep = pgTable(
     title: text("title").notNull(),
     instructions: text("instructions").notNull(),
     status: text("status").notNull().default("pending"),
+    /** Posiciones de pasos previos de los que depende (null = lineal respecto al paso anterior; [] = paralelo inicial). */
+    dependsOn: jsonb("depends_on").$type<number[]>(),
+    /** Posición del paso anterior al que devolver trabajo si este paso detecta errores (bucle de revisión). */
+    reviewTarget: integer("review_target"),
+    /** Rondas de corrección ya disparadas desde este paso (límite MAX_REVIEW_ROUNDS). */
+    reviewRounds: integer("review_rounds").notNull().default(0),
     output: text("output"),
     messages: jsonb("messages"),
     startedAt: timestamp("started_at", { withTimezone: true }),
@@ -534,4 +542,99 @@ export const agentKnowledge = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("agent_knowledge_agent_id_idx").on(t.agentId), index("agent_knowledge_organization_id_idx").on(t.organizationId)],
+);
+
+/**
+ * Libro inmutable de consumo de tokens y coste estimado por llamada al modelo.
+ * Sirve para visibilidad de costes (auto-alojado) y como base de créditos/límites (fase 6).
+ */
+export const usageLedger = pgTable(
+  "usage_ledger",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** `chat` | `task_plan` | `task_step` | `task_summary` | `meeting` */
+    source: text("source").notNull(),
+    agentId: text("agent_id").references(() => agent.id, { onDelete: "set null" }),
+    teamId: text("team_id").references(() => team.id, { onDelete: "set null" }),
+    taskId: text("task_id").references(() => task.id, { onDelete: "set null" }),
+    meetingId: text("meeting_id").references(() => boardMeeting.id, { onDelete: "set null" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cachedInputTokens: integer("cached_input_tokens").notNull().default(0),
+    reasoningTokens: integer("reasoning_tokens").notNull().default(0),
+    totalTokens: integer("total_tokens").notNull().default(0),
+    /** Coste estimado en microdólares USD (1 USD = 1_000_000) para aritmética exacta. */
+    estimatedCostMicros: integer("estimated_cost_micros").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("usage_ledger_org_created_idx").on(t.organizationId, t.createdAt),
+    index("usage_ledger_agent_id_idx").on(t.agentId),
+    index("usage_ledger_team_id_idx").on(t.teamId),
+    index("usage_ledger_task_id_idx").on(t.taskId),
+  ],
+);
+
+/**
+ * Webhook de notificación de la organización (Slack, Discord o HTTP genérico).
+ * Avisa cuando un agente pide permiso o una tarea termina/falla. Siempre pasa por `guarded-fetch` (anti-SSRF).
+ */
+export const notificationWebhook = pgTable(
+  "notification_webhook",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    /** `generic` | `slack` | `discord` */
+    kind: text("kind").notNull().default("generic"),
+    /** Lista de eventos suscritos: `approval_needed`, `task_completed`, `task_failed`. */
+    events: jsonb("events").$type<string[]>().notNull().default(["approval_needed", "task_completed", "task_failed"]),
+    /** Secreto HMAC opcional (cifrado) para firmar `X-MyOficina-Signature` en webhooks genéricos. */
+    encryptedSecret: text("encrypted_secret"),
+    enabled: boolean("enabled").notNull().default(true),
+    lastError: text("last_error"),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("notification_webhook_org_idx").on(t.organizationId)],
+);
+
+/**
+ * Tarea programada (Cron UTC) para un equipo: el worker la dispara periódicamente y crea una tarea nueva.
+ */
+export const taskSchedule = pgTable(
+  "task_schedule",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    brief: text("brief").notNull(),
+    /** Expresión cron estándar de 5 campos en UTC (`min hora dia mes diasemana`). */
+    cron: text("cron").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    nextRunAt: timestamp("next_run_at", { withTimezone: true }).notNull(),
+    lastTaskId: text("last_task_id").references(() => task.id, { onDelete: "set null" }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("task_schedule_org_idx").on(t.organizationId),
+    index("task_schedule_due_idx").on(t.enabled, t.nextRunAt),
+  ],
 );

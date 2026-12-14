@@ -15,6 +15,10 @@ const schema = z.object({
   /** Claves de la plataforma (versión alojada). Opcionales: se usan si la organización no tiene la suya. */
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
   OPENAI_API_KEY: z.string().min(1).optional(),
+  GOOGLE_API_KEY: z.string().min(1).optional(),
+  OPENROUTER_API_KEY: z.string().min(1).optional(),
+  OPENAI_COMPATIBLE_API_KEY: z.string().min(1).optional(),
+  OPENAI_COMPATIBLE_BASE_URL: z.url().optional(),
   /** "true" activa el proveedor de eco "demo"; "false" lo apaga. Por defecto: activo salvo en producción. */
   MYOFICINA_DEMO_PROVIDER: z.enum(["true", "false"]).optional(),
   /**
@@ -36,6 +40,8 @@ const schema = z.object({
   MYOFICINA_ALLOW_GITHUB_MANIFEST: z.enum(["true", "false"]).optional(),
   /** Dónde se ejecuta el código de los agentes: "just-bash" (simulado, por defecto) o "vercel" (Vercel Sandbox). */
   MYOFICINA_SANDBOX: z.enum(["just-bash", "vercel"]).optional(),
+  /** Trabajos simultáneos en el worker (1 en PGlite; en Postgres por defecto 3, máx. 16). */
+  MYOFICINA_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).optional(),
 });
 
 export type ServerEnv = z.infer<typeof schema>;

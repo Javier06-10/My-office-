@@ -25,11 +25,12 @@ import {
 import { applyApprovals, denyPending, pendingApprovalIds, pendingToolNames } from "@/lib/chat/approvals";
 import { ATTACHMENT_LIMITS, checkAttachments, type FilePart } from "@/lib/chat/attachments";
 import { isToolCallError, toolErrorText, turnStopConditions } from "@/lib/chat/run-turn";
-import { getOrgContext } from "@/lib/org-context";
+import { canManage, getOrgContext } from "@/lib/org-context";
 import { getLanguageModel, MissingCredentialError } from "@/lib/providers";
 import { callSettings, DEFAULTS, parseParams, thinkingDropNotice } from "@/lib/providers/params";
 import { agentWork, workContextInstructions } from "@/lib/office/agent-live";
 import { assignableTeams, PROPOSE_TASK, proposalInstructions, proposeTaskTool } from "@/lib/chat/task-proposal";
+import { recordUsage } from "@/lib/usage";
 
 /** Cuántos mensajes previos se envían al modelo como contexto. */
 const HISTORY_LIMIT = DEFAULTS.historyLimit;
@@ -110,13 +111,15 @@ export async function POST(req: Request) {
     if (!last || last.role !== "assistant") return fail(409, "no_pending_approval");
     const applied = applyApprovals(last, parsed.data.approvals);
     if (!applied.ok) return fail(409, applied.error);
-    // "Permitir siempre": se guarda en los permisos del agente (revocable en su configuración).
+    // "Permitir siempre": solo admins/dueños pueden cambiar los permisos globales del agente.
     const names = pendingToolNames(last);
     const sensitive = await sensitiveToolPrefixes(ctx.organizationId);
-    const remembered = parsed.data.approvals
-      .filter((a) => a.remember && a.approved)
-      .map((a) => names.get(a.id))
-      .filter((n): n is string => Boolean(n) && !isAlwaysAskTool(n!, sensitive));
+    const remembered = canManage(ctx)
+      ? parsed.data.approvals
+          .filter((a) => a.remember && a.approved)
+          .map((a) => names.get(a.id))
+          .filter((n): n is string => Boolean(n) && !isAlwaysAskTool(n!, sensitive))
+      : [];
     if (remembered.length) {
       const current = parseParams(agent.params);
       const toolPolicy = { ...(current.toolPolicy ?? {}), ...Object.fromEntries(remembered.map((n) => [n, "allow" as const])) };
@@ -145,8 +148,8 @@ export async function POST(req: Request) {
   history = history.slice(-(params.historyLimit ?? HISTORY_LIMIT));
 
   // --- Herramientas: skills (load_skill) + servidores MCP del agente ---
-  // La Presidencia tiene acceso a todo: todos los conectores y las herramientas de gestión de la oficina.
-  const isPresident = (await getPresident(ctx.organizationId))?.id === agent.id;
+  // La Presidencia tiene acceso total y herramientas de gestión solo cuando quien chatea es admin/dueño.
+  const isPresident = canManage(ctx) && (await getPresident(ctx.organizationId))?.id === agent.id;
   const kit = await buildAgentToolkit(
     ctx.organizationId,
     agent,
@@ -182,7 +185,18 @@ export async function POST(req: Request) {
         const drop = thinkingDropNotice(step.response.headers);
         if (drop) console.warn("[chat] Anthropic descartó un bloque de razonamiento (drop_block)", { agentId: agent.id, detail: drop.slice(0, 300) });
       },
-      onEnd: kit.close,
+      onEnd: async ({ totalUsage }) => {
+        await recordUsage({
+          organizationId: ctx.organizationId,
+          source: "chat",
+          provider: agent.provider,
+          model: agent.model,
+          usage: totalUsage,
+          agentId: agent.id,
+          userId: ctx.userId,
+        });
+        await kit.close();
+      },
       onAbort: kit.close,
       onError: async ({ error }) => {
         console.error("[chat] error en streamText", { agentId: agent.id, error });

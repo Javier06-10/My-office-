@@ -7,7 +7,7 @@ import { decryptSecret, encryptSecret, parseKey } from "@/lib/crypto";
 import { trustedOrigins } from "@/lib/mcp";
 import { openMcpClient } from "@/lib/mcp/client";
 import { hasOAuthTokens, presetOAuthClient, StoredOAuthProvider } from "@/lib/mcp/oauth";
-import { serverPrefix, type ApprovalMode } from "@/lib/mcp/policy";
+import { assignServerPrefixes, serverPrefix, type ApprovalMode } from "@/lib/mcp/policy";
 import { catalogEntry } from "./catalog";
 
 /**
@@ -172,8 +172,11 @@ export async function deleteConnector(organizationId: string, serverId: string) 
 
 /** Prefijos de herramienta (`stripe`, `stripe_2`…) de los conectores sensibles de la organización. */
 export async function sensitiveToolPrefixes(organizationId: string): Promise<string[]> {
-  const rows = await db.select({ name: mcpServer.name, catalogId: mcpServer.catalogId }).from(mcpServer).where(eq(mcpServer.organizationId, organizationId));
-  const prefixes = rows.filter((r) => r.catalogId && catalogEntry(r.catalogId)?.sensitive).map((r) => serverPrefix(r.name));
-  // Con nombres repetidos el prefijo real lleva "_" detrás: se cubren también esas variantes.
-  return [...new Set(prefixes.flatMap((p) => [p, `${p}_`]))];
+  const rows = await db
+    .select({ id: mcpServer.id, name: mcpServer.name, catalogId: mcpServer.catalogId })
+    .from(mcpServer)
+    .where(eq(mcpServer.organizationId, organizationId));
+  const assigned = assignServerPrefixes(rows);
+  const sensitive = rows.filter((r) => r.catalogId && catalogEntry(r.catalogId)?.sensitive);
+  return [...new Set(sensitive.flatMap((r) => [serverPrefix(r.name), assigned.get(r.id) ?? serverPrefix(r.name)]))];
 }

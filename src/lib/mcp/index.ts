@@ -9,12 +9,13 @@ import { decryptSecret, encryptSecret, parseKey } from "@/lib/crypto";
 import { openMcpClient, type OpenedMcp } from "./client";
 import { StoredOAuthProvider } from "./oauth";
 import {
+  assignServerPrefixes,
   isApprovalMode,
   namespacedToolName,
   needsApproval,
   parseTrustedOrigins,
-  serverPrefix,
   type ApprovalMode,
+  type ToolAnnotations,
 } from "./policy";
 
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -110,11 +111,10 @@ export async function agentToolCatalog(organizationId: string, agentId: string, 
     : [];
   const ownIds = new Set([...own, ...everything].map((r) => r.s.id));
   const byId = new Map([...own, ...viaTeams, ...everything].map((r) => [r.s.id, r.s]));
-  const used = new Set<string>();
-  return [...byId.values()].map((s) => {
-    let prefix = serverPrefix(s.name);
-    while (used.has(prefix)) prefix = `${prefix}_`.slice(0, 21);
-    used.add(prefix);
+  const servers = [...byId.values()];
+  const prefixes = assignServerPrefixes(servers);
+  return servers.map((s) => {
+    const prefix = prefixes.get(s.id)!;
     const names = Array.isArray(s.toolNames) ? (s.toolNames as string[]) : [];
     return { serverId: s.id, serverName: s.name, viaTeam: !ownIds.has(s.id), tools: names.map((raw) => ({ raw, name: namespacedToolName(prefix, raw) })) };
   });
@@ -124,6 +124,8 @@ export type AgentMcpTools = {
   tools: ToolSet;
   /** Nombre de herramienta → ¿pide aprobación? (calculado con la política del servidor). */
   requiresApproval: (toolName: string) => boolean;
+  /** Anotaciones declaradas por el servidor MCP para esa herramienta (readOnlyHint, destructiveHint). */
+  annotationsOf: (toolName: string) => ToolAnnotations | undefined;
   /** Servidores que no respondieron (se informa al modelo y en el log). */
   failed: string[];
   close: () => Promise<void>;
@@ -159,7 +161,7 @@ export async function connectAgentMcp(
   // Los que esperan a que alguien inicie sesión no se intentan (fallarían igualmente).
   const servers = [...byId.values()].filter((r) => r.mcp_server.status !== "needs_auth");
 
-  const empty: AgentMcpTools = { tools: {}, requiresApproval: () => true, failed: [], close: async () => {} };
+  const empty: AgentMcpTools = { tools: {}, requiresApproval: () => true, annotationsOf: () => undefined, failed: [], close: async () => {} };
   if (servers.length === 0) return empty;
 
   const origins = trustedOrigins();
@@ -167,7 +169,8 @@ export async function connectAgentMcp(
   const tools: ToolSet = {};
   const modeByTool = new Map<string, ApprovalMode>();
   const failed: string[] = [];
-  const usedPrefixes = new Set<string>();
+  // Prefijos asignados antes del Promise.all para que sean deterministas (coinciden con agentToolCatalog).
+  const prefixes = assignServerPrefixes(servers.map((r) => r.mcp_server));
 
   await Promise.all(
     servers.map(async ({ mcp_server: s }) => {
@@ -184,9 +187,7 @@ export async function connectAgentMcp(
         });
         opened.push(conn);
         const serverTools = await conn.client.tools();
-        let prefix = serverPrefix(s.name);
-        while (usedPrefixes.has(prefix)) prefix = `${prefix}_`.slice(0, 21);
-        usedPrefixes.add(prefix);
+        const prefix = prefixes.get(s.id)!;
         const mode: ApprovalMode = isApprovalMode(s.approvalMode) ? s.approvalMode : "always";
         for (const [name, t] of Object.entries(serverTools)) {
           const fullName = namespacedToolName(prefix, name);
@@ -200,14 +201,16 @@ export async function connectAgentMcp(
     }),
   );
 
+  const annotationsOf = (toolName: string) => (tools[toolName] as { metadata?: McpProviderMetadata } | undefined)?.metadata?.annotations;
+
   return {
     tools,
     failed,
+    annotationsOf,
     requiresApproval: (toolName) => {
       const mode = modeByTool.get(toolName);
       if (!mode) return true;
-      const meta = (tools[toolName] as { metadata?: McpProviderMetadata } | undefined)?.metadata;
-      return needsApproval(mode, meta?.annotations, toolName);
+      return needsApproval(mode, annotationsOf(toolName), toolName);
     },
     close: async () => {
       await Promise.allSettled(opened.map((c) => c.close()));

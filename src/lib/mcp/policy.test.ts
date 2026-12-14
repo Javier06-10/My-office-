@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkMcpUrl, namespacedToolName, needsApproval, parseTrustedOrigins, serverPrefix } from "./policy";
+import { assignServerPrefixes, checkMcpUrl, namespacedToolName, needsApproval, parseTrustedOrigins, serverPrefix } from "./policy";
 
 describe("checkMcpUrl", () => {
   it("acepta https", () => {
@@ -34,6 +34,24 @@ describe("nombres de herramienta", () => {
     expect(n.startsWith("github__create_issue_")).toBe(true);
     expect(n.length).toBeLessThanOrEqual(64);
     expect(/^[a-zA-Z0-9_-]+$/.test(n)).toBe(true);
+  });
+
+  it("asigna prefijos deterministas sin bucles incluso con colisiones largas", () => {
+    const long = "servidor_con_nombre_muy_largo";
+    const a = assignServerPrefixes([
+      { id: "s3", name: long },
+      { id: "s1", name: long },
+      { id: "s2", name: long },
+    ]);
+    const b = assignServerPrefixes([
+      { id: "s2", name: long },
+      { id: "s3", name: long },
+      { id: "s1", name: long },
+    ]);
+    expect([...a.entries()]).toEqual([...b.entries()]);
+    const values = [...a.values()];
+    expect(new Set(values).size).toBe(3);
+    expect(values.every((v) => v.length <= 20)).toBe(true);
   });
 });
 

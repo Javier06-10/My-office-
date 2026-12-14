@@ -100,11 +100,16 @@ describe("lo irreversible pide permiso siempre", () => {
     const sensitive = ["stripe", "stripe_"];
     expect(isAlwaysAskTool("github__delete_file", [])).toBe(true);
     expect(isAlwaysAskTool("stripe__create_refund", sensitive)).toBe(true);
+    expect(isAlwaysAskTool("stripe_2__create_payment_link", ["stripe"])).toBe(true);
     expect(isAlwaysAskTool("stripe_2__create_payment_link".replace("_2", "_"), sensitive)).toBe(true);
     expect(isAlwaysAskTool("stripe__list_customers", sensitive)).toBe(false);
     expect(isAlwaysAskTool("github__create_issue", sensitive)).toBe(false);
-    // Un conector que solo empieza igual ("stripely") no cuenta como Stripe.
+    // Un conector que solo empieza igual ("stripely" o "stripe_docs") no cuenta como Stripe.
     expect(isAlwaysAskTool("stripely__create_x", sensitive)).toBe(false);
+    expect(isAlwaysAskTool("stripe_docs__create_x", ["stripe"])).toBe(false);
+    // Anotación destructiveHint del servidor obliga a pedir permiso aunque el nombre no lo sugiera.
+    expect(isAlwaysAskTool("custom__clean_bucket", [], { destructiveHint: true })).toBe(true);
+    expect(isAlwaysAskTool("custom__clean_bucket", [], { readOnlyHint: true })).toBe(false);
   });
 
   it("detecta el aviso de Anthropic de bloque de razonamiento descartado", async () => {

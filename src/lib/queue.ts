@@ -20,6 +20,20 @@ export async function enqueue(type: JobType, payload: Record<string, unknown>) {
   await db.insert(job).values({ id: crypto.randomUUID(), type, payload });
 }
 
+/** Encola solo si no hay ya un trabajo `queued` o `running` idéntico (evita duplicados en pasos paralelos). */
+export async function enqueueUnique(type: JobType, payload: Record<string, unknown>): Promise<boolean> {
+  const serialized = JSON.stringify(payload);
+  const existing = await db.execute(sql`
+    select id from ${job}
+     where type = ${type}
+       and status in ('queued', 'running')
+       and payload = ${serialized}::jsonb
+     limit 1`);
+  if (rowsOf(existing).length > 0) return false;
+  await enqueue(type, payload);
+  return true;
+}
+
 type Row = { id: string; type: string; payload: unknown; attempts: number };
 
 /** Filas de `db.execute`: postgres-js devuelve un array; PGlite, `{ rows }`. */
@@ -48,6 +62,14 @@ export async function claimNext(): Promise<QueuedJob | null> {
 
 export async function completeJob(id: string) {
   await db.update(job).set({ status: "done", lockedAt: null }).where(eq(job.id, id));
+}
+
+/** Renueva el candado de un trabajo en curso (heartbeat) para que turnos largos no se reclamen dos veces. */
+export async function touchJob(id: string) {
+  await db
+    .update(job)
+    .set({ lockedAt: new Date() })
+    .where(sql`${job.id} = ${id} and ${job.status} = 'running'`);
 }
 
 export async function failJob(id: string, error: string) {

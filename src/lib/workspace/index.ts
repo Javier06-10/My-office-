@@ -1,6 +1,6 @@
 import "server-only";
 import type { Experimental_SandboxSession } from "@ai-sdk/provider-utils";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { task as taskTable, taskChange, team as teamTable } from "@/db/schema";
 import { serverEnv } from "@/env";
@@ -97,36 +97,49 @@ export async function captureWorkspace(taskId: string, base: FileMap, session: E
 
 export type PrResult = { ok: true; url: string } | { ok: false; error: "not_ready" | "no_changes" | "no_github" | "failed" };
 
+/** Evita peticiones duplicadas simultáneas para la misma tarea dentro del mismo proceso. */
+const openingPr = new Set<string>();
+
 /** Abre el PR de una tarea terminada (una sola vez). */
 export async function openTaskPullRequest(organizationId: string, taskId: string): Promise<PrResult> {
-  const [t] = await db
-    .select()
-    .from(taskTable)
-    .where(and(eq(taskTable.id, taskId), eq(taskTable.organizationId, organizationId)))
-    .limit(1);
-  if (!t || t.status !== "completed" || t.prUrl || !t.baseSha) return { ok: false, error: "not_ready" };
-  const [team] = await db.select().from(teamTable).where(eq(teamTable.id, t.teamId)).limit(1);
-  if (!team?.repoFullName) return { ok: false, error: "not_ready" };
-  const changes = await taskChanges(t.id);
-  if (changes.length === 0) return { ok: false, error: "no_changes" };
-  const token = await teamGitHubToken(organizationId, team.githubInstallationId, { repo: team.repoFullName });
-  if (!token) return { ok: false, error: "no_github" };
-
+  if (openingPr.has(taskId)) return { ok: false, error: "not_ready" };
+  openingPr.add(taskId);
   try {
-    const url = await openPullRequest(githubFetch, token, {
-      repo: team.repoFullName,
-      baseBranch: team.baseBranch ?? "main",
-      baseSha: t.baseSha,
-      branch: branchNameFor(t.title, t.id),
-      title: t.title,
-      body: `${t.result ?? ""}\n\n---\nEncargo:\n${t.brief}\n\n_Propuesto por el equipo «${team.name}» de MyOficina._`,
-      changes,
-    });
-    // Condicional: si dos peticiones llegan a la vez, solo una guarda la URL.
-    await db.update(taskTable).set({ prUrl: url, updatedAt: new Date() }).where(eq(taskTable.id, t.id));
-    return { ok: true, url };
-  } catch (err) {
-    console.error("[pr] no se pudo abrir el pull request", { taskId, err });
-    return { ok: false, error: "failed" };
+    const [t] = await db
+      .select()
+      .from(taskTable)
+      .where(and(eq(taskTable.id, taskId), eq(taskTable.organizationId, organizationId)))
+      .limit(1);
+    if (!t || t.status !== "completed" || t.prUrl || !t.baseSha) return { ok: false, error: "not_ready" };
+    const [team] = await db.select().from(teamTable).where(eq(teamTable.id, t.teamId)).limit(1);
+    if (!team?.repoFullName) return { ok: false, error: "not_ready" };
+    const changes = await taskChanges(t.id);
+    if (changes.length === 0) return { ok: false, error: "no_changes" };
+    const token = await teamGitHubToken(organizationId, team.githubInstallationId, { repo: team.repoFullName });
+    if (!token) return { ok: false, error: "no_github" };
+
+    try {
+      const url = await openPullRequest(githubFetch, token, {
+        repo: team.repoFullName,
+        baseBranch: team.baseBranch ?? "main",
+        baseSha: t.baseSha,
+        branch: branchNameFor(t.title, t.id),
+        title: t.title,
+        body: `${t.result ?? ""}\n\n---\nEncargo:\n${t.brief}\n\n_Propuesto por el equipo «${team.name}» de MyOficina._`,
+        changes,
+      });
+      // Condicional: solo guarda la URL si ninguna otra petición la guardó antes.
+      const updated = await db
+        .update(taskTable)
+        .set({ prUrl: url, updatedAt: new Date() })
+        .where(and(eq(taskTable.id, t.id), isNull(taskTable.prUrl)))
+        .returning();
+      return { ok: true, url: updated[0]?.prUrl ?? url };
+    } catch (err) {
+      console.error("[pr] no se pudo abrir el pull request", { taskId, err });
+      return { ok: false, error: "failed" };
+    }
+  } finally {
+    openingPr.delete(taskId);
   }
 }

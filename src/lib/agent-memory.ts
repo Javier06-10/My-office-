@@ -109,6 +109,7 @@ export function memoryTools(organizationId: string, agentId: string) {
 export function memoryAndKnowledgePrompt(
   memories: { id: string; content: string }[],
   knowledge: { title: string; content: string }[],
+  opts: { readOnly?: boolean } = {},
 ): string {
   const parts: string[] = [];
   if (knowledge.length) {
@@ -117,9 +118,15 @@ export function memoryAndKnowledgePrompt(
         knowledge.map((k) => `<documento titulo="${k.title.replace(/"/g, "'")}">\n${k.content}\n</documento>`).join("\n\n"),
     );
   }
-  parts.push(
-    "# Tu memoria\nUsa `remember` para guardar lo que convenga recordar entre conversaciones (preferencias, decisiones, datos del proyecto) y `forget` para borrar lo que ya no valga." +
-      (memories.length ? "\nLo que recuerdas:\n" + memories.map((m) => `- [${m.id}] ${m.content}`).join("\n") : "\nAún no recuerdas nada."),
-  );
+  if (opts.readOnly) {
+    if (memories.length) {
+      parts.push("# Tu memoria\nLo que recuerdas de conversaciones anteriores:\n" + memories.map((m) => `- ${m.content}`).join("\n"));
+    }
+  } else {
+    parts.push(
+      "# Tu memoria\nUsa `remember` para guardar lo que convenga recordar entre conversaciones (preferencias, decisiones, datos del proyecto) y `forget` para borrar lo que ya no valga." +
+        (memories.length ? "\nLo que recuerdas:\n" + memories.map((m) => `- [${m.id}] ${m.content}`).join("\n") : "\nAún no recuerdas nada."),
+    );
+  }
   return parts.join("\n\n");
 }

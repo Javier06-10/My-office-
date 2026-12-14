@@ -54,6 +54,27 @@ export function serverPrefix(name: string): string {
   return p || "mcp";
 }
 
+/**
+ * Asigna prefijos únicos y deterministas a una lista de servidores (independiente de la latencia de red).
+ * Si dos servidores normalizan igual, usa sufijos numéricos (`base`, `base_2`, `base_3`…) siempre ≤ 20 caracteres.
+ */
+export function assignServerPrefixes<T extends { id: string; name: string }>(servers: readonly T[]): Map<string, string> {
+  const sorted = [...servers].sort((a, b) => a.id.localeCompare(b.id));
+  const used = new Set<string>();
+  const out = new Map<string, string>();
+  for (const s of sorted) {
+    const base = serverPrefix(s.name);
+    let candidate = base;
+    for (let n = 2; used.has(candidate); n++) {
+      const suffix = `_${n}`;
+      candidate = `${base.slice(0, Math.max(1, 20 - suffix.length))}${suffix}`;
+    }
+    used.add(candidate);
+    out.set(s.id, candidate);
+  }
+  return out;
+}
+
 /** Nombre de herramienta único y aceptado por los proveedores (^[a-zA-Z0-9_-]{1,64}$). */
 export function namespacedToolName(prefix: string, tool: string): string {
   const safeTool = tool.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -106,8 +127,15 @@ export function needsApproval(mode: ApprovalMode, annotations: ToolAnnotations |
  * podría inducir al agente a actuar (inyección de instrucciones); para lo irreversible, un humano confirma
  * cada vez. `sensitivePrefixes`: prefijos de herramienta (`stripe`) de los conectores sensibles.
  */
-export function isAlwaysAskTool(toolName: string, sensitivePrefixes: readonly string[]): boolean {
-  const kind = classifyTool(toolName);
+export function isAlwaysAskTool(
+  toolName: string,
+  sensitivePrefixes: readonly string[],
+  annotations?: ToolAnnotations,
+): boolean {
+  const kind = classifyTool(toolName, annotations);
   if (kind === "destructive") return true;
-  return kind !== "read" && sensitivePrefixes.some((p) => toolName.startsWith(`${p}__`));
+  if (kind === "read") return false;
+  return sensitivePrefixes.some(
+    (p) => toolName.startsWith(`${p}__`) || (toolName.startsWith(`${p}_`) && /^\d+__/.test(toolName.slice(p.length + 1))),
+  );
 }

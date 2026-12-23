@@ -15,12 +15,15 @@ ENV DATABASE_URL=postgres://build:build@localhost:5432/build \
     BETTER_AUTH_URL=http://localhost:3000 \
     ENCRYPTION_KEY=YnVpbGQtdGltZS1wbGFjZWhvbGRlci0zMi1ieXRlcyE \
     NEXT_TELEMETRY_DISABLED=1
-RUN npm run build
+# El repo no tiene carpeta public/ y la etapa final la copia: crearla vacía para que el build no falle.
+RUN mkdir -p public && npm run build
 
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
-RUN addgroup -S app && adduser -S app -G app
+# .data/ guarda la GitHub App creada con un clic (cifrada): el usuario app debe poder escribir ahí.
+RUN addgroup -S app && adduser -S app -G app \
+    && mkdir -p /app/.data && chown app:app /app/.data
 COPY --from=builder --chown=app:app /app/.next/standalone ./
 COPY --from=builder --chown=app:app /app/.next/static ./.next/static
 COPY --from=builder --chown=app:app /app/public ./public

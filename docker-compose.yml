@@ -33,8 +33,12 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Define ENCRYPTION_KEY en .env}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      # GitHub App creada desde la app (fichero cifrado): sobrevive a reconstruir el contenedor.
+      - app-data:/app/.data
     depends_on:
       migrate: { condition: service_completed_successfully }
 
 volumes:
   db-data:
+  app-data:

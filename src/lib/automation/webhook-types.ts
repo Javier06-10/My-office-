@@ -3,7 +3,7 @@
 export const WEBHOOK_KINDS = ["generic", "slack", "discord"] as const;
 export type WebhookKind = (typeof WEBHOOK_KINDS)[number];
 
-export const WEBHOOK_EVENTS = ["approval_needed", "task_completed", "task_failed"] as const;
+export const WEBHOOK_EVENTS = ["approval_needed", "task_completed", "task_failed", "budget_alert"] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENTS)[number];
 
 export function isWebhookKind(v: string): v is WebhookKind {
@@ -39,7 +39,7 @@ export function formatWebhookPayload(kind: WebhookKind, event: NotificationEvent
     };
   }
   if (kind === "discord") {
-    const color = event.type === "task_failed" ? 0xdc2626 : event.type === "approval_needed" ? 0xd97706 : 0x16a34a;
+    const color = event.type === "task_failed" ? 0xdc2626 : event.type === "approval_needed" || event.type === "budget_alert" ? 0xd97706 : 0x16a34a;
     return {
       content: event.title,
       embeds: [

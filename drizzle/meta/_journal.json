@@ -120,6 +120,13 @@
       "when": 1797288979305,
       "tag": "0016_flujo_proveedores_automatizaciones",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798308873158,
+      "tag": "0017_tope_gasto",
+      "breakpoints": true
     }
   ]
 }

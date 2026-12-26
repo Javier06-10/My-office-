@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { isBudgetExceeded } from "@/lib/usage/budget-rules";
 import { isLocale } from "@/i18n/config";
 import { addUserMessage, cancelMeeting, createPresident, decideMeeting, setPresident, startMeeting, type StartError } from "@/lib/board";
 import { canManage, getOrgContext } from "@/lib/org-context";
@@ -75,7 +76,7 @@ export async function decideMeetingAction(data: {
   meetingId: string;
   decision: string;
   tasks: { teamId: string; title: string; brief: string }[];
-}): Promise<{ ok: true; created: { taskId: string; teamId: string; title: string }[] } | { ok: false }> {
+}): Promise<{ ok: true; created: { taskId: string; teamId: string; title: string }[] } | { ok: false; budget?: boolean }> {
   const parsed = z
     .object({
       lang,
@@ -89,7 +90,13 @@ export async function decideMeetingAction(data: {
   if (!parsed.success) return { ok: false };
   const ctx = await getOrgContext(await headers());
   if (!ctx) return { ok: false };
-  const created = await decideMeeting(ctx.organizationId, ctx.userId, parsed.data.meetingId, parsed.data);
+  let created;
+  try {
+    created = await decideMeeting(ctx.organizationId, ctx.userId, parsed.data.meetingId, parsed.data);
+  } catch (err) {
+    if (isBudgetExceeded(err)) return { ok: false, budget: true };
+    throw err;
+  }
   if (!created) return { ok: false };
   revalidatePath(`/${parsed.data.lang}/office`, "layout");
   return { ok: true, created };

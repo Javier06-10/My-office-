@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { isBudgetExceeded } from "@/lib/usage/budget-rules";
 import { isLocale } from "@/i18n/config";
 import en from "@/i18n/dictionaries/en";
 import es from "@/i18n/dictionaries/es";
@@ -34,7 +35,7 @@ import { isProvider, isValidModelId } from "@/lib/providers/catalog";
 import { openTaskPullRequest } from "@/lib/workspace";
 import { canManage, getOrgContext } from "@/lib/org-context";
 
-export type FormState = { status: "idle" | "saved" | "error" | "forbidden" };
+export type FormState = { status: "idle" | "saved" | "error" | "forbidden" | "budget" };
 
 const lang = z.string().refine(isLocale);
 const uuid = z.string().uuid();
@@ -147,7 +148,13 @@ export async function createTaskAction(_p: FormState, fd: FormData): Promise<For
   if (!ctx) return { status: "forbidden" };
   const team = await getTeam(ctx.organizationId, parsed.data.teamId);
   if (!team || (await teamMembers(ctx.organizationId, team.id)).length === 0) return { status: "error" };
-  const taskId = await createTask(ctx.organizationId, team.id, ctx.userId, parsed.data.title, parsed.data.brief);
+  let taskId: string;
+  try {
+    taskId = await createTask(ctx.organizationId, team.id, ctx.userId, parsed.data.title, parsed.data.brief);
+  } catch (err) {
+    if (isBudgetExceeded(err)) return { status: "budget" };
+    throw err;
+  }
   redirect(`/${parsed.data.lang}/office/teams/${team.id}/tasks/${taskId}`);
 }
 

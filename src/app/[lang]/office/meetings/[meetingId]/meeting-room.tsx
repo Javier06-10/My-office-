@@ -229,7 +229,7 @@ function DecisionPanel({ lang, view, t, onDone }: { lang: Locale; view: View; t:
   const m = view.meeting;
   const [decision, setDecision] = useState(m.recommendation ?? "");
   const [tasks, setTasks] = useState<DraftTask[]>(m.proposals.map((p) => ({ ...p, include: true })));
-  const [state, setState] = useState<"idle" | "saving" | "error">("idle");
+  const [state, setState] = useState<"idle" | "saving" | "error" | "budget">("idle");
   const field = "w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent";
   const included = tasks.filter((x) => x.include && x.title.trim() && x.brief.trim());
   const update = (i: number, patch: Partial<DraftTask>) => setTasks((all) => all.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -243,7 +243,7 @@ function DecisionPanel({ lang, view, t, onDone }: { lang: Locale; view: View; t:
       tasks: included.map(({ teamId, title, brief }) => ({ teamId, title, brief })),
     });
     if (res.ok) await onDone();
-    else setState("error");
+    else setState(res.budget ? "budget" : "error");
   }
 
   return (
@@ -296,9 +296,9 @@ function DecisionPanel({ lang, view, t, onDone }: { lang: Locale; view: View; t:
         )}
       </div>
 
-      {state === "error" && (
+      {(state === "error" || state === "budget") && (
         <p role="alert" className="text-sm text-danger">
-          {t.decideError}
+          {state === "budget" ? t.decideBudget : t.decideError}
         </p>
       )}
       <button

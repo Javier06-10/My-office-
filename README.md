@@ -16,7 +16,10 @@ Marketing…), añade equipos de agentes preconfigurados y hazlos más profesion
 >   permiso **siempre**.
 > - **Presidencia**: juntas de decisión con los equipos y gestión de la oficina (conectores, repos, tareas).
 >
-> Pendiente: la versión alojada (fase 6: planes, créditos y topes de coste). Plan completo en [docs/plan.md](docs/plan.md).
+> - Consumo y costes estimados por agente y equipo, con **límite mensual de gasto** que pausa a los agentes.
+> - Tareas programadas y avisos en Slack, Discord o webhooks.
+>
+> Pendiente: la versión alojada (fase 6: planes, créditos y cobro). Plan completo en [docs/plan.md](docs/plan.md).
 
 ## Probarlo en local
 ```bash

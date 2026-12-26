@@ -30,7 +30,7 @@ import { getLanguageModel, MissingCredentialError } from "@/lib/providers";
 import { callSettings, DEFAULTS, parseParams, thinkingDropNotice } from "@/lib/providers/params";
 import { agentWork, workContextInstructions } from "@/lib/office/agent-live";
 import { assignableTeams, PROPOSE_TASK, proposalInstructions, proposeTaskTool } from "@/lib/chat/task-proposal";
-import { recordUsage } from "@/lib/usage";
+import { isBudgetExceeded } from "@/lib/usage/budget-rules";
 
 /** Cuántos mensajes previos se envían al modelo como contexto. */
 const HISTORY_LIMIT = DEFAULTS.historyLimit;
@@ -94,8 +94,9 @@ export async function POST(req: Request) {
 
   let model;
   try {
-    model = await getLanguageModel(ctx.organizationId, agent);
+    model = await getLanguageModel(ctx.organizationId, agent, { source: "chat", agentId: agent.id, userId: ctx.userId });
   } catch (err) {
+    if (isBudgetExceeded(err)) return fail(402, "budget_exceeded");
     if (err instanceof MissingCredentialError) return fail(409, "missing_credential");
     throw err;
   }
@@ -185,18 +186,7 @@ export async function POST(req: Request) {
         const drop = thinkingDropNotice(step.response.headers);
         if (drop) console.warn("[chat] Anthropic descartó un bloque de razonamiento (drop_block)", { agentId: agent.id, detail: drop.slice(0, 300) });
       },
-      onEnd: async ({ totalUsage }) => {
-        await recordUsage({
-          organizationId: ctx.organizationId,
-          source: "chat",
-          provider: agent.provider,
-          model: agent.model,
-          usage: totalUsage,
-          agentId: agent.id,
-          userId: ctx.userId,
-        });
-        await kit.close();
-      },
+      onEnd: kit.close,
       onAbort: kit.close,
       onError: async ({ error }) => {
         console.error("[chat] error en streamText", { agentId: agent.id, error });
@@ -213,6 +203,7 @@ export async function POST(req: Request) {
         onError: (error) => {
           // Error de una llamada a herramienta: se le devuelve al modelo para que corrija.
           if (isToolCallError(error)) return toolErrorText(error);
+          if (isBudgetExceeded(error)) return "budget_exceeded";
           // Al cliente solo le llega un código; el detalle (que puede incluir datos del proveedor) va al log.
           console.error("[chat] error del proveedor", { agentId: agent.id, provider: agent.provider, error });
           return "provider_error";

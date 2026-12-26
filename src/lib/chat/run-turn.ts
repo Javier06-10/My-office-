@@ -8,7 +8,6 @@ import {
   streamText,
   toUIMessageStream,
   type LanguageModel,
-  type LanguageModelUsage,
   type StopCondition,
   type TextStreamPart,
   type ToolSet,
@@ -39,8 +38,6 @@ export type TurnOptions = {
   abortSignal?: AbortSignal;
   /** Cada trozo del stream (para emitir eventos en vivo). */
   onChunk?: (chunk: TextStreamPart<ToolSet>) => void;
-  /** Uso agregado de tokens del turno (para el libro de consumo). */
-  onUsage?: (usage: LanguageModelUsage) => void | Promise<void>;
 };
 
 /**
@@ -96,13 +93,6 @@ export async function runAgentTurn(o: TurnOptions): Promise<UIMessage[]> {
     /* consumir el stream entero */
   }
   if (streamError) throw streamError;
-  if (o.onUsage) {
-    try {
-      await o.onUsage(await result.totalUsage);
-    } catch {
-      /* el registro de uso nunca debe tumbar el paso */
-    }
-  }
   return final;
 }
 

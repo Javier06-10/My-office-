@@ -5,7 +5,7 @@
  */
 import type { LanguageModelUsage } from "ai";
 
-export const USAGE_SOURCES = ["chat", "task_plan", "task_step", "task_summary", "meeting"] as const;
+export const USAGE_SOURCES = ["chat", "draft", "task_plan", "task_step", "task_summary", "meeting"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 
 export type NormalizedUsage = {
@@ -21,31 +21,94 @@ type ModelRate = {
   inputPerM: number;
   /** USD por 1M de tokens de salida (incluye razonamiento). */
   outputPerM: number;
-  /** USD por 1M de tokens de entrada servidos desde caché (por defecto ~10% de entrada). */
-  cachedInputPerM?: number;
+  /** USD por 1M de tokens de entrada servidos desde caché. */
+  cachedInputPerM: number;
+  /** Algunos modelos cobran más si la petición (toda la entrada, caché incluida) pasa de cierto tamaño. */
+  long?: { over: number; inputPerM: number; outputPerM: number; cachedInputPerM: number };
 };
 
-/** Tarifas orientativas por familia de modelo (orden: las reglas más específicas primero). */
+const rate = (inputPerM: number, outputPerM: number, cachedInputPerM: number, long?: ModelRate["long"]): ModelRate => ({
+  inputPerM,
+  outputPerM,
+  cachedInputPerM,
+  ...(long ? { long } : {}),
+});
+/** OpenAI: por encima de 272.000 tokens, entrada y caché ×2 y salida ×1,5. */
+const openaiRate = (i: number, o: number, c: number) => rate(i, o, c, { over: 272_000, inputPerM: i * 2, outputPerM: o * 1.5, cachedInputPerM: c * 2 });
+
+/**
+ * Tarifas públicas, tramo estándar (las reglas más específicas, primero). Consultadas el 26-dic-2026:
+ * platform.claude.com/docs/en/about-claude/pricing · developers.openai.com/api/docs/pricing ·
+ * ai.google.dev/gemini-api/docs/pricing. Gemini 2.5 Pro y Flash ya no salen en esa página: son las últimas
+ * conocidas. Si un proveedor cambia precios, hay que actualizar esta tabla: de ella depende el tope de gasto.
+ */
 const RATES: { provider: string; match: RegExp; rate: ModelRate }[] = [
   // Anthropic
-  { provider: "anthropic", match: /opus/i, rate: { inputPerM: 15, outputPerM: 75, cachedInputPerM: 1.5 } },
-  { provider: "anthropic", match: /sonnet/i, rate: { inputPerM: 3, outputPerM: 15, cachedInputPerM: 0.3 } },
-  { provider: "anthropic", match: /haiku/i, rate: { inputPerM: 0.8, outputPerM: 4, cachedInputPerM: 0.08 } },
+  { provider: "anthropic", match: /(fable|mythos)-5-[2-9]/, rate: rate(8, 40, 0.2) },
+  { provider: "anthropic", match: /(fable|mythos)-5-1/, rate: rate(10, 50, 0.25) },
+  { provider: "anthropic", match: /fable|mythos/, rate: rate(10, 50, 1) },
+  { provider: "anthropic", match: /opus-5-[5-9]/, rate: rate(4, 20, 0.2) },
+  { provider: "anthropic", match: /opus-(4-[5-9]|5)/, rate: rate(5, 25, 0.5) },
+  { provider: "anthropic", match: /opus/, rate: rate(15, 75, 1.5) },
+  { provider: "anthropic", match: /sonnet-5-[5-9]/, rate: rate(2, 10, 0.1) },
+  { provider: "anthropic", match: /sonnet-5/, rate: rate(2, 10, 0.2) },
+  { provider: "anthropic", match: /sonnet/, rate: rate(3, 15, 0.3) },
+  {
+    provider: "anthropic",
+    match: /haiku-5-[5-9]/,
+    rate: rate(0.1, 0.5, 0.01, { over: 100_000, inputPerM: 0.5, outputPerM: 2.5, cachedInputPerM: 0.05 }),
+  },
+  { provider: "anthropic", match: /haiku/, rate: rate(1, 5, 0.1) },
   // OpenAI
-  { provider: "openai", match: /mini|nano|luna/i, rate: { inputPerM: 0.4, outputPerM: 1.6, cachedInputPerM: 0.1 } },
-  { provider: "openai", match: /astra|pro/i, rate: { inputPerM: 10, outputPerM: 40, cachedInputPerM: 2.5 } },
-  { provider: "openai", match: /gpt-|o[134]/i, rate: { inputPerM: 2.5, outputPerM: 10, cachedInputPerM: 0.625 } },
+  { provider: "openai", match: /^gpt-6\.[2-9]-astra/, rate: openaiRate(8, 40, 0.4) },
+  { provider: "openai", match: /^gpt-6.*astra/, rate: openaiRate(10, 50, 1) },
+  { provider: "openai", match: /^gpt-6\.\d-sol/, rate: openaiRate(2, 10, 0.1) },
+  { provider: "openai", match: /^gpt-6-sol/, rate: openaiRate(2, 10, 0.2) },
+  { provider: "openai", match: /^gpt-6.*terra/, rate: openaiRate(1, 5, 0.05) },
+  { provider: "openai", match: /^gpt-6.*luna/, rate: openaiRate(0.1, 0.5, 0.01) },
+  { provider: "openai", match: /^gpt-5\.6-terra/, rate: openaiRate(2, 12, 0.2) },
+  { provider: "openai", match: /^gpt-5\.6-luna/, rate: openaiRate(0.2, 1.2, 0.02) },
+  { provider: "openai", match: /^gpt-5\.4-mini/, rate: rate(0.75, 4.5, 0.075) },
+  { provider: "openai", match: /^gpt-5\.4-nano/, rate: rate(0.2, 1.25, 0.02) },
+  { provider: "openai", match: /^gpt-5\.4/, rate: openaiRate(2.5, 15, 0.25) },
   // Google Gemini
-  { provider: "google", match: /flash-lite/i, rate: { inputPerM: 0.1, outputPerM: 0.4, cachedInputPerM: 0.025 } },
-  { provider: "google", match: /flash/i, rate: { inputPerM: 0.3, outputPerM: 2.5, cachedInputPerM: 0.075 } },
-  { provider: "google", match: /pro/i, rate: { inputPerM: 1.25, outputPerM: 10, cachedInputPerM: 0.31 } },
+  { provider: "google", match: /3\.1-flash-lite/, rate: rate(0.25, 1.5, 0.025) },
+  { provider: "google", match: /3\.5-flash-lite/, rate: rate(0.3, 2.5, 0.03) },
+  { provider: "google", match: /2\.5-flash-lite/, rate: rate(0.1, 0.4, 0.01) },
+  { provider: "google", match: /2\.5-flash/, rate: rate(0.3, 2.5, 0.075) },
+  { provider: "google", match: /flash/, rate: rate(1.5, 7.5, 0.15) },
+  { provider: "google", match: /2\.5-pro/, rate: rate(1.25, 10, 0.31, { over: 200_000, inputPerM: 2.5, outputPerM: 15, cachedInputPerM: 0.625 }) },
+  { provider: "google", match: /3\.1-pro/, rate: rate(2, 12, 0.2, { over: 200_000, inputPerM: 4, outputPerM: 18, cachedInputPerM: 0.4 }) },
 ];
 
+/** Modelo que no está en la tabla: tarifa alta a propósito, para que el tope frene antes y no después. */
 const DEFAULT_RATE: Record<string, ModelRate> = {
-  anthropic: { inputPerM: 3, outputPerM: 15, cachedInputPerM: 0.3 },
-  openai: { inputPerM: 2.5, outputPerM: 10, cachedInputPerM: 0.625 },
-  google: { inputPerM: 0.3, outputPerM: 2.5, cachedInputPerM: 0.075 },
+  anthropic: rate(8, 40, 0.8),
+  openai: openaiRate(5, 30, 0.5),
+  google: rate(4, 20, 0.4),
 };
+
+/**
+ * Tarifa de un modelo, o null si no se conoce (servidores compatibles con OpenAI y modelos de terceros en
+ * OpenRouter). Los de OpenRouter llevan el fabricante delante (`anthropic/claude-sonnet-4.5`): se usa la suya.
+ */
+function rateOf(provider: string, model: string): ModelRate | null {
+  let vendor = provider;
+  let id = model.toLowerCase();
+  if (provider === "openrouter") {
+    const slash = id.indexOf("/");
+    if (slash < 0) return null;
+    vendor = id.slice(0, slash);
+    id = id.slice(slash + 1);
+  }
+  if (vendor === "anthropic") id = id.replace(/\./g, "-");
+  return RATES.find((r) => r.provider === vendor && r.match.test(id))?.rate ?? DEFAULT_RATE[vendor] ?? null;
+}
+
+/** ¿Se puede estimar el coste en dólares de este modelo? El demo cuenta como conocido: cuesta 0. */
+export function isPriced(provider: string, model: string): boolean {
+  return provider === "demo" || rateOf(provider, model) !== null;
+}
 
 function safeInt(v: number | undefined): number {
   if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return 0;
@@ -63,16 +126,16 @@ export function normalizeUsage(usage: Partial<LanguageModelUsage> | null | undef
   return { inputTokens, outputTokens, cachedInputTokens, reasoningTokens, totalTokens };
 }
 
-/** Estima el coste en microdólares USD (entero). El proveedor `demo` siempre cuesta 0. */
+/** Estima el coste de UNA llamada en microdólares USD (entero). El proveedor `demo` siempre cuesta 0. */
 export function estimateCostMicros(provider: string, model: string, usage: NormalizedUsage): number {
   if (provider === "demo") return 0;
-  const matched = RATES.find((r) => r.provider === provider && r.match.test(model))?.rate ?? DEFAULT_RATE[provider];
-  if (!matched) return 0;
+  const base = rateOf(provider, model);
+  if (!base) return 0;
+  const matched = base.long && usage.inputTokens > base.long.over ? base.long : base;
   const cached = Math.min(usage.inputTokens, usage.cachedInputTokens);
   const uncached = Math.max(0, usage.inputTokens - cached);
-  const cachedRate = matched.cachedInputPerM ?? matched.inputPerM * 0.1;
   // USD = (tokens / 1_000_000) * ratePerM → microUSD = tokens * ratePerM
-  const micros = uncached * matched.inputPerM + cached * cachedRate + usage.outputTokens * matched.outputPerM;
+  const micros = uncached * matched.inputPerM + cached * matched.cachedInputPerM + usage.outputTokens * matched.outputPerM;
   return Math.max(0, Math.round(micros));
 }
 

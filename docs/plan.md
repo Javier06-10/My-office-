@@ -89,7 +89,8 @@ proveedores distintos de Anthropic/OpenAI.
 | 4 ✅ | **Oficina visual** (PixiJS, arte propio en código): plano por departamentos, avatares animados por estado, traspasos, panel del agente, vista de lista accesible, personalización de aspecto y salas | La oficina cobra vida (hecho 27-nov) |
 | 5 ✅ | Departamento Programación (plantilla de 4 agentes) + espacio de trabajo en sandbox (just-bash o Vercel Sandbox) + GitHub App + PR con aprobación | **MVP** (hecho 27-nov) |
 | 5+ ✅ | Fuera del plan original (28-nov → 4-dic): equipos por categoría y organigrama, chat ampliado (adjuntos, memoria, conocimiento fijo, chat → tarea), **juntas con la Presidencia**, **Conectores** (catálogo, OAuth, por equipo, GitHub App con un clic), autonomía al leer con aprobaciones claras, permisos por herramienta, límites por turno y modelo de respaldo, Presidencia con acceso total y gestión | Oficina utilizable a diario (auto-alojada) |
-| 6 | Versión alojada: planes, créditos, límites, cobro | Primeros clientes de pago |
+| 5++ ✅ | 14 → 26-dic: proveedores Gemini, OpenRouter y compatibles con OpenAI; libro de consumo; plan de tareas en paralelo con revisión; tareas programadas y avisos por webhook; **tope mensual de gasto por organización** | El gasto se ve y se puede limitar |
+| 6 | Versión alojada: planes, créditos, cobro | Primeros clientes de pago |
 | 7 | Más departamentos (Vídeo, Marketing…) + plantillas compartibles | Crecimiento de la comunidad |
 
 La fase 4 puede avanzar con eventos simulados mientras el motor real se construye: el contrato del bus de
@@ -101,8 +102,9 @@ eventos (estados y transiciones del agente) se define al inicio de la fase 3.
 >   pide permiso siempre; «Permitir siempre» no vale para eso (servidor y UI).
 > - **Beta de Anthropic (`drop_block`)** ✅ vigilado: cuando Anthropic descarta un bloque de razonamiento queda
 >   en el log (`[chat]`/`[tareas] … drop_block`). Si aparece a menudo, investigar por qué cambia el historial.
-> - **Coste** ⚠️ pendiente (fase 6): hay topes por agente (tokens y tiempo por turno) pero no créditos ni
->   corte por organización. Requisito antes de cualquier versión alojada.
+> - **Coste** ✅ tope mensual por organización (26-dic): se comprueba antes de CADA llamada a un modelo
+>   (`src/lib/usage/meter.ts`) y pausa chats, tareas, juntas y programadas. Es una estimación con las tarifas de
+>   `src/lib/usage/pricing.ts`: hay que mantenerlas al día. Faltan los créditos prepagados (fase 6).
 > - **Despliegue** ⚠️ pendiente: el worker corre dentro del proceso y PGlite solo admite uno; en producción,
 >   Postgres + un proceso worker aparte (`npm run worker`) en vez de serverless puro.
 > - **Revisión humana** ⚠️ pendiente: trabajar por ramas y pull requests revisados antes de `main`.

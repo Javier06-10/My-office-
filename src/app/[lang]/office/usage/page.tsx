@@ -4,8 +4,11 @@ import type { Locale } from "@/i18n/config";
 import { getDictionary, getLocale } from "@/i18n/dictionaries";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { requireOrg } from "@/lib/session";
+import { canManage } from "@/lib/org-context";
 import { usageSummary } from "@/lib/usage";
+import { budgetStatus, type BudgetStatus } from "@/lib/usage/budget";
 import { formatUsdFromMicros, USAGE_SOURCES } from "@/lib/usage/pricing";
+import { BudgetForm } from "./budget-form";
 
 export default async function UsagePage() {
   const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
@@ -28,7 +31,7 @@ export default async function UsagePage() {
 
 async function Content({ lang, dict }: { lang: Locale; dict: Dictionary }) {
   const ctx = await requireOrg(lang);
-  const data = await usageSummary(ctx.organizationId, 30);
+  const [data, budget] = await Promise.all([usageSummary(ctx.organizationId, 30), budgetStatus(ctx.organizationId)]);
   const u = dict.usage;
   const num = new Intl.NumberFormat(lang === "en" ? "en-US" : "es-ES");
   const dateFmt = new Intl.DateTimeFormat(lang === "en" ? "en-US" : "es-ES", {
@@ -38,16 +41,22 @@ async function Content({ lang, dict }: { lang: Locale; dict: Dictionary }) {
     minute: "2-digit",
   });
 
+  const budgetCard = <BudgetCard lang={lang} budget={budget} manager={canManage(ctx)} t={u.budget} num={num} />;
+
   if (data.totals.calls === 0) {
     return (
-      <section className="rounded-xl border border-border bg-surface p-6 text-sm text-muted">
-        <p>{u.empty}</p>
-      </section>
+      <div className="flex flex-col gap-6">
+        {budgetCard}
+        <section className="rounded-xl border border-border bg-surface p-6 text-sm text-muted">
+          <p>{u.empty}</p>
+        </section>
+      </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-6">
+      {budgetCard}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-border bg-surface p-4">
           <p className="text-xs font-medium text-muted">{u.totalCost}</p>
@@ -74,7 +83,7 @@ async function Content({ lang, dict }: { lang: Locale; dict: Dictionary }) {
 
       <section className="rounded-xl border border-border bg-surface p-5">
         <h2 className="text-sm font-semibold">{u.bySource}</h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
           {USAGE_SOURCES.map((src) => {
             const s = data.bySource[src];
             return (
@@ -185,5 +194,77 @@ async function Content({ lang, dict }: { lang: Locale; dict: Dictionary }) {
         <p className="mt-4 text-xs text-muted">{u.note}</p>
       </section>
     </div>
+  );
+}
+
+/** Tope mensual: cuánto se ha gastado, cuánto queda y, para dueño/admin, el formulario para cambiarlo. */
+function BudgetCard({
+  lang,
+  budget,
+  manager,
+  t,
+  num,
+}: {
+  lang: Locale;
+  budget: BudgetStatus;
+  manager: boolean;
+  t: Dictionary["usage"]["budget"];
+  num: Intl.NumberFormat;
+}) {
+  const { state, percent } = budget;
+  const resets = new Intl.DateTimeFormat(lang === "en" ? "en-US" : "es-ES", { day: "numeric", month: "long", timeZone: "UTC" }).format(budget.resetsAt);
+  const bar = state === "reached" ? "bg-danger" : state === "warning" ? "bg-[#f59e0b]" : "bg-accent";
+  return (
+    <section aria-labelledby="budget-title" className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="budget-title" className="text-sm font-semibold">
+          {t.title}
+        </h2>
+        <p className="text-xs text-muted">{t.resets.replace("{date}", resets)}</p>
+      </div>
+      <div className="flex flex-col gap-2">
+        <p className="text-sm">
+          <span className="text-xl font-semibold tabular-nums">{formatUsdFromMicros(budget.spentMicros)}</span>{" "}
+          <span className="text-muted">
+            {budget.limitMicros === null ? t.spentNoLimit : t.of.replace("{limit}", formatUsdFromMicros(budget.limitMicros))}
+          </span>
+          <span className="ml-3 text-muted tabular-nums">
+            {num.format(budget.spentTokens)} {budget.tokenLimit === null ? "tokens" : t.tokensOf.replace("{limit}", num.format(budget.tokenLimit))}
+          </span>
+        </p>
+        {state !== "off" && (
+          <>
+            <div
+              role="progressbar"
+              aria-label={t.title}
+              aria-valuenow={Math.min(percent, 100)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-2 overflow-hidden rounded-full bg-background"
+            >
+              <div className={`h-full ${bar}`} style={{ width: `${Math.min(percent, 100)}%` }} />
+            </div>
+            <p className={`text-sm ${state === "reached" ? "font-medium text-danger" : "text-muted"}`}>
+              {(state === "reached" ? t.stateReached : state === "warning" ? t.stateWarning : t.stateOk).replace("{percent}", String(percent))}
+            </p>
+          </>
+        )}
+        {state === "off" && <p className="text-sm text-muted">{t.stateOff}</p>}
+        {budget.unpricedModels.length > 0 && (
+          <p className="rounded-lg bg-[#f59e0b]/15 px-3 py-2 text-xs">{t.unpriced.replace("{models}", budget.unpricedModels.slice(0, 5).join(", "))}</p>
+        )}
+      </div>
+      {manager ? (
+        <BudgetForm
+          lang={lang}
+          limitUsd={budget.limitMicros === null ? null : budget.limitMicros / 1_000_000}
+          tokenLimit={budget.tokenLimit}
+          alertPercent={budget.alertPercent}
+          t={t}
+        />
+      ) : (
+        <p className="text-xs text-muted">{t.readOnly}</p>
+      )}
+    </section>
   );
 }

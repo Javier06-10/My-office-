@@ -61,8 +61,9 @@ describe("usage ledger", { timeout: 20_000 }, () => {
     const summaryA = await usage.usageSummary(ORG_A, 30);
     expect(summaryA.totals.calls).toBe(2);
     expect(summaryA.totals.totalTokens).toBe(165_000);
-    // Sonnet: 100k*3 + 10k*15 = 450_000 micros; gpt-5.4-mini: 50k*0.4 + 5k*1.6 = 28_000 micros → 478_000
-    expect(summaryA.totals.estimatedCostMicros).toBe(478_000);
+    // Sonnet 5.5: 100k*2 + 10k*10 = 300_000 micros; gpt-5.4-mini: 50k*0.75 + 5k*4.5 = 60_000 micros → 360_000
+    expect(summaryA.totals.estimatedCostMicros).toBe(360_000);
+    expect(summaryA.recent).toHaveLength(2);
     expect(summaryA.byAgent[0]).toMatchObject({ id: "ag-1", name: "Arquitecta", calls: 2 });
     expect(summaryA.bySource.chat.calls).toBe(1);
     expect(summaryA.bySource.task_step.calls).toBe(1);

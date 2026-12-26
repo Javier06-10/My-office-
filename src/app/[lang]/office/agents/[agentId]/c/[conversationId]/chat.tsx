@@ -37,7 +37,7 @@ type ErrorCode = keyof Dictionary["chat"]["errors"];
 /** El servidor responde con `{ error: código }` o, dentro del stream, con el código como texto. */
 function errorCode(error: Error | undefined): ErrorCode | null {
   if (!error) return null;
-  const known: ErrorCode[] = ["missing_credential", "provider_error", "not_found", "unauthorized", "attachment_type", "attachment_size", "attachment_count"];
+  const known: ErrorCode[] = ["missing_credential", "budget_exceeded", "provider_error", "not_found", "unauthorized", "attachment_type", "attachment_size", "attachment_count"];
   return known.find((c) => error.message.includes(c)) ?? "generic";
 }
 

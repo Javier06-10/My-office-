@@ -41,7 +41,7 @@ export function TaskProposalCard({
   const [title, setTitle] = useState(proposal.title);
   const [brief, setBrief] = useState(proposal.brief);
   const [teamId, setTeamId] = useState(proposal.teamId ?? "");
-  const [state, setState] = useState<"idle" | "creating" | "error" | "no_members">("idle");
+  const [state, setState] = useState<"idle" | "creating" | "error" | "no_members" | "budget">("idle");
   const [created, setCreated] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -69,7 +69,7 @@ export function TaskProposalCard({
       setCreated(res.url);
       if (storageKey) window.localStorage.setItem(`myoficina:proposal:${storageKey}`, res.url);
       setState("idle");
-    } else setState(res.error === "no_members" ? "no_members" : "error");
+    } else setState(res.error === "no_members" || res.error === "budget" ? res.error : "error");
   }
 
   return (
@@ -124,9 +124,9 @@ export function TaskProposalCard({
             </select>
           </label>
           {teams?.length === 0 && <p className="text-xs text-muted">{t.noTeams}</p>}
-          {(state === "error" || state === "no_members") && (
+          {(state === "error" || state === "no_members" || state === "budget") && (
             <p role="alert" className="text-xs text-danger">
-              {state === "no_members" ? t.noMembers : t.error}
+              {state === "no_members" ? t.noMembers : state === "budget" ? t.budget : t.error}
             </p>
           )}
           <button

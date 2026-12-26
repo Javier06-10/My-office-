@@ -32,7 +32,8 @@ import {
 import { teamMembers } from "./teams";
 import { connectGitHubMcp, githubMcpInstructions, type GitHubMcp } from "@/lib/github/mcp";
 import { captureWorkspace, openTaskPullRequest, prepareWorkspace, type PreparedWorkspace } from "@/lib/workspace";
-import { recordUsage } from "@/lib/usage";
+import { assertWithinBudget } from "@/lib/usage/budget";
+import { isBudgetExceeded } from "@/lib/usage/budget-rules";
 import { notifyOrgEvent, taskUrl } from "@/lib/automation/webhooks";
 
 /**
@@ -86,6 +87,7 @@ async function loadAgent(organizationId: string, agentId: string | null) {
 
 /** Mensaje de error para la UI: sin detalles internos del proveedor. */
 function publicError(err: unknown): string {
+  if (isBudgetExceeded(err)) return "Se alcanzó el límite mensual de gasto. Súbelo en Consumo y reintenta: se conserva lo ya hecho.";
   const msg = err instanceof Error ? err.message : String(err);
   if (/credential|clave/i.test(msg)) return "Falta la clave del proveedor de algún agente.";
   return "Un agente falló al ejecutar su parte. Revisa su configuración (proveedor, modelo, herramientas).";
@@ -110,7 +112,9 @@ async function failTask(t: TaskRow, err: unknown, agentId: string | null = null)
 // API para las acciones del usuario
 // ---------------------------------------------------------------------------------------------------------
 
+/** Lanza `BudgetExceededError` si la organización está en su tope de gasto: no se crea una tarea que no puede avanzar. */
 export async function createTask(organizationId: string, teamId: string, userId: string | null, title: string, brief: string) {
+  await assertWithinBudget(organizationId);
   const id = crypto.randomUUID();
   await db.insert(taskTable).values({ id, organizationId, teamId, createdBy: userId, title, brief, status: "planning" });
   await emit({ id, organizationId }, "task.status", { status: "planning", teamId });
@@ -266,23 +270,12 @@ export async function handlePlan(taskId: string) {
     // El modelo demo no sabe producir JSON: con él se usa el plan por defecto.
     await emit(t, "agent.state", { state: "thinking", detail: "plan" }, lead.id);
     try {
-      const { output, totalUsage } = await generateText({
-        model: await getLanguageModel(t.organizationId, lead),
+      const { output } = await generateText({
+        model: await getLanguageModel(t.organizationId, lead, { source: "task_plan", agentId: lead.id, teamId: t.teamId, taskId: t.id, userId: t.createdBy }),
         instructions: lead.systemPrompt || undefined,
         ...callSettings(lead),
         prompt: planPrompt(t.brief, members),
         output: Output.object({ schema: planSchema }),
-      });
-      await recordUsage({
-        organizationId: t.organizationId,
-        source: "task_plan",
-        provider: lead.provider,
-        model: lead.model,
-        usage: totalUsage,
-        agentId: lead.id,
-        teamId: t.teamId,
-        taskId: t.id,
-        userId: t.createdBy,
       });
       steps = sanitizePlan(output, members) ?? steps;
     } catch (err) {
@@ -441,7 +434,7 @@ export async function handleStep(stepId: string) {
       return kit.requiresApproval(name);
     };
     const messages = await runAgentTurn({
-      model: await getLanguageModel(t.organizationId, agent),
+      model: await getLanguageModel(t.organizationId, agent, { source: "task_step", agentId: agent.id, teamId: t.teamId, taskId: t.id, userId: t.createdBy }),
       instructions: [kit.instructions, ws?.instructions, gh && team?.repoFullName ? githubMcpInstructions(team.repoFullName) : ""]
         .filter(Boolean)
         .join("\n\n"),
@@ -453,18 +446,6 @@ export async function handleStep(stepId: string) {
       maxSteps: parseParams(agent.params).maxSteps,
       tokenBudget: parseParams(agent.params).tokenBudget,
       abortSignal: controller.signal,
-      onUsage: (usage) =>
-        recordUsage({
-          organizationId: t.organizationId,
-          source: "task_step",
-          provider: agent.provider,
-          model: agent.model,
-          usage,
-          agentId: agent.id,
-          teamId: t.teamId,
-          taskId: t.id,
-          userId: t.createdBy,
-        }),
       onChunk: (chunk) => {
         if (chunk.type === "tool-call") {
           const needsApproval = requiresApproval(chunk.toolName);
@@ -609,22 +590,11 @@ export async function handleFinalize(taskId: string) {
   if (lead && lead.provider !== "demo") {
     await emit(t, "agent.state", { state: "thinking", detail: "resumen" }, lead.id);
     try {
-      const { text, totalUsage } = await generateText({
-        model: await getLanguageModel(t.organizationId, lead),
+      const { text } = await generateText({
+        model: await getLanguageModel(t.organizationId, lead, { source: "task_summary", agentId: lead.id, teamId: t.teamId, taskId: t.id, userId: t.createdBy }),
         instructions: lead.systemPrompt || undefined,
         ...callSettings(lead),
         prompt: summaryPrompt(t.brief, done),
-      });
-      await recordUsage({
-        organizationId: t.organizationId,
-        source: "task_summary",
-        provider: lead.provider,
-        model: lead.model,
-        usage: totalUsage,
-        agentId: lead.id,
-        teamId: t.teamId,
-        taskId: t.id,
-        userId: t.createdBy,
       });
       if (text.trim()) result = text.trim();
     } catch (err) {

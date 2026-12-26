@@ -1,9 +1,10 @@
 import "server-only";
 import type { LanguageModelUsage } from "ai";
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, count, desc, eq, gte, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { agent, team, usageLedger } from "@/db/schema";
-import { estimateCostMicros, normalizeUsage, type UsageSource } from "./pricing";
+import { estimateCostMicros, normalizeUsage, USAGE_SOURCES, type UsageSource } from "./pricing";
 
 export type RecordUsageInput = {
   organizationId: string;
@@ -90,93 +91,72 @@ export type UsageSummary = {
 /** Resumen de consumo de una organización en los últimos `days` días (filtrado por `organizationId`). */
 export async function usageSummary(organizationId: string, days = 30): Promise<UsageSummary> {
   const since = new Date(Date.now() - days * 86_400_000);
-  const rows = await db
-    .select()
-    .from(usageLedger)
-    .where(and(eq(usageLedger.organizationId, organizationId), gte(usageLedger.createdAt, since)))
-    .orderBy(desc(usageLedger.createdAt))
-    .limit(5000);
+  const where = and(eq(usageLedger.organizationId, organizationId), gte(usageLedger.createdAt, since));
+  const total = (col: AnyPgColumn) => sql`coalesce(sum(${col}), 0)`.mapWith(Number);
+  const sums = {
+    calls: count(),
+    inputTokens: total(usageLedger.inputTokens),
+    outputTokens: total(usageLedger.outputTokens),
+    totalTokens: total(usageLedger.totalTokens),
+    estimatedCostMicros: total(usageLedger.estimatedCostMicros),
+  };
+  const byCost = [desc(sql`sum(${usageLedger.estimatedCostMicros})`), desc(sql`sum(${usageLedger.totalTokens})`)];
 
-  const agentIds = [...new Set(rows.map((r) => r.agentId).filter(Boolean))] as string[];
-  const teamIds = [...new Set(rows.map((r) => r.teamId).filter(Boolean))] as string[];
-  const [agents, teams] = await Promise.all([
-    agentIds.length
-      ? db.select({ id: agent.id, name: agent.name }).from(agent).where(and(eq(agent.organizationId, organizationId), inArray(agent.id, agentIds)))
-      : [],
-    teamIds.length
-      ? db.select({ id: team.id, name: team.name }).from(team).where(and(eq(team.organizationId, organizationId), inArray(team.id, teamIds)))
-      : [],
+  const [[totals], sources, agentRows, teamRows, recentRows] = await Promise.all([
+    db
+      .select({ ...sums, cachedInputTokens: total(usageLedger.cachedInputTokens), reasoningTokens: total(usageLedger.reasoningTokens) })
+      .from(usageLedger)
+      .where(where),
+    db.select({ source: usageLedger.source, ...sums }).from(usageLedger).where(where).groupBy(usageLedger.source),
+    db
+      .select({ id: usageLedger.agentId, name: agent.name, ...sums })
+      .from(usageLedger)
+      .innerJoin(agent, eq(agent.id, usageLedger.agentId))
+      .where(where)
+      .groupBy(usageLedger.agentId, agent.name)
+      .orderBy(...byCost)
+      .limit(20),
+    db
+      .select({ id: usageLedger.teamId, name: team.name, ...sums })
+      .from(usageLedger)
+      .innerJoin(team, eq(team.id, usageLedger.teamId))
+      .where(where)
+      .groupBy(usageLedger.teamId, team.name)
+      .orderBy(...byCost)
+      .limit(20),
+    db
+      .select({
+        id: usageLedger.id,
+        source: usageLedger.source,
+        provider: usageLedger.provider,
+        model: usageLedger.model,
+        agentName: agent.name,
+        teamName: team.name,
+        totalTokens: usageLedger.totalTokens,
+        estimatedCostMicros: usageLedger.estimatedCostMicros,
+        createdAt: usageLedger.createdAt,
+      })
+      .from(usageLedger)
+      .leftJoin(agent, eq(agent.id, usageLedger.agentId))
+      .leftJoin(team, eq(team.id, usageLedger.teamId))
+      .where(where)
+      .orderBy(desc(usageLedger.createdAt))
+      .limit(30),
   ]);
-  const agentName = new Map(agents.map((a) => [a.id, a.name]));
-  const teamName = new Map(teams.map((t) => [t.id, t.name]));
 
-  const totals = {
-    calls: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    cachedInputTokens: 0,
-    reasoningTokens: 0,
-    totalTokens: 0,
-    estimatedCostMicros: 0,
-  };
-  const bySource: UsageSummary["bySource"] = {
-    chat: { calls: 0, totalTokens: 0, estimatedCostMicros: 0 },
-    task_plan: { calls: 0, totalTokens: 0, estimatedCostMicros: 0 },
-    task_step: { calls: 0, totalTokens: 0, estimatedCostMicros: 0 },
-    task_summary: { calls: 0, totalTokens: 0, estimatedCostMicros: 0 },
-    meeting: { calls: 0, totalTokens: 0, estimatedCostMicros: 0 },
-  };
-  const agentMap = new Map<string, UsageBucket>();
-  const teamMap = new Map<string, UsageBucket>();
-
-  const addBucket = (map: Map<string, UsageBucket>, id: string, name: string, r: (typeof rows)[number]) => {
-    const cur = map.get(id) ?? { id, name, calls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostMicros: 0 };
-    cur.calls += 1;
-    cur.inputTokens += r.inputTokens;
-    cur.outputTokens += r.outputTokens;
-    cur.totalTokens += r.totalTokens;
-    cur.estimatedCostMicros += r.estimatedCostMicros;
-    map.set(id, cur);
-  };
-
-  for (const r of rows) {
-    totals.calls += 1;
-    totals.inputTokens += r.inputTokens;
-    totals.outputTokens += r.outputTokens;
-    totals.cachedInputTokens += r.cachedInputTokens;
-    totals.reasoningTokens += r.reasoningTokens;
-    totals.totalTokens += r.totalTokens;
-    totals.estimatedCostMicros += r.estimatedCostMicros;
-
-    if (r.source in bySource) {
-      const s = bySource[r.source as UsageSource];
-      s.calls += 1;
-      s.totalTokens += r.totalTokens;
-      s.estimatedCostMicros += r.estimatedCostMicros;
-    }
-    if (r.agentId) addBucket(agentMap, r.agentId, agentName.get(r.agentId) ?? "—", r);
-    if (r.teamId) addBucket(teamMap, r.teamId, teamName.get(r.teamId) ?? "—", r);
-  }
-
-  const sortBuckets = (m: Map<string, UsageBucket>) =>
-    [...m.values()].sort((a, b) => b.estimatedCostMicros - a.estimatedCostMicros || b.totalTokens - a.totalTokens);
+  const bySource = Object.fromEntries(
+    USAGE_SOURCES.map((src) => {
+      const s = sources.find((x) => x.source === src);
+      return [src, { calls: s?.calls ?? 0, totalTokens: s?.totalTokens ?? 0, estimatedCostMicros: s?.estimatedCostMicros ?? 0 }];
+    }),
+  ) as UsageSummary["bySource"];
 
   return {
     days,
     totals,
     bySource,
-    byAgent: sortBuckets(agentMap).slice(0, 20),
-    byTeam: sortBuckets(teamMap).slice(0, 20),
-    recent: rows.slice(0, 30).map((r) => ({
-      id: r.id,
-      source: (r.source in bySource ? r.source : "chat") as UsageSource,
-      provider: r.provider,
-      model: r.model,
-      agentName: r.agentId ? (agentName.get(r.agentId) ?? null) : null,
-      teamName: r.teamId ? (teamName.get(r.teamId) ?? null) : null,
-      totalTokens: r.totalTokens,
-      estimatedCostMicros: r.estimatedCostMicros,
-      createdAt: r.createdAt,
-    })),
+    byAgent: agentRows.map((r) => ({ ...r, id: r.id ?? "" })),
+    byTeam: teamRows.map((r) => ({ ...r, id: r.id ?? "" })),
+    recent: recentRows.map((r) => ({ ...r, source: (r.source in bySource ? r.source : "chat") as UsageSource })),
   };
 }

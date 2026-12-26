@@ -2,6 +2,7 @@ import "server-only";
 import { dynamicTool, type ToolSet } from "ai";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { isBudgetExceeded } from "@/lib/usage/budget-rules";
 import { db } from "@/db";
 import { mcpServer, team, teamMcpServer } from "@/db/schema";
 import { listConnectors } from "@/lib/connectors";
@@ -160,8 +161,13 @@ export function presidentTools(organizationId: string, userId: string): ToolSet 
         const { teamId, title, brief } = input as { teamId: string; title: string; brief: string };
         const t = await teamOf(organizationId, teamId);
         if (!t) return { error: "Equipo no encontrado en esta organización." };
-        const taskId = await createTask(organizationId, t.id, userId, title, brief);
-        return { ok: true, taskId, team: t.name, title };
+        try {
+          const taskId = await createTask(organizationId, t.id, userId, title, brief);
+          return { ok: true, taskId, team: t.name, title };
+        } catch (err) {
+          if (isBudgetExceeded(err)) return { error: "Se alcanzó el límite mensual de gasto de la organización: no se pueden crear tareas hasta que un admin lo suba en Consumo." };
+          throw err;
+        }
       },
     }),
   };

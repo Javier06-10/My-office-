@@ -1,6 +1,7 @@
 /** Tablas propias de MyOficina (dominio). Las de autenticación viven en `auth-schema.ts`. */
 import {
   type AnyPgColumn,
+  bigint,
   bigserial,
   index,
   boolean,
@@ -555,7 +556,7 @@ export const usageLedger = pgTable(
     organizationId: text("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    /** `chat` | `task_plan` | `task_step` | `task_summary` | `meeting` */
+    /** `chat` | `draft` | `task_plan` | `task_step` | `task_summary` | `meeting` */
     source: text("source").notNull(),
     agentId: text("agent_id").references(() => agent.id, { onDelete: "set null" }),
     teamId: text("team_id").references(() => team.id, { onDelete: "set null" }),
@@ -582,6 +583,26 @@ export const usageLedger = pgTable(
 );
 
 /**
+ * Tope mensual de gasto de la organización (ver src/lib/usage/budget.ts). Sin fila o con ambos límites a null,
+ * no hay tope. Un límite de 0 pausa a todos los agentes.
+ */
+export const organizationBudget = pgTable("organization_budget", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  /** Microdólares USD al mes (1 USD = 1_000_000). */
+  monthlyLimitMicros: bigint("monthly_limit_micros", { mode: "number" }),
+  /** Tokens al mes: el único tope que sirve con modelos sin tarifa conocida (servidores propios…). */
+  monthlyTokenLimit: bigint("monthly_token_limit", { mode: "number" }),
+  /** Porcentaje del límite a partir del cual se avisa. */
+  alertPercent: integer("alert_percent").notNull().default(80),
+  /** Último aviso enviado (`2026-12:warning` | `2026-12:reached`), para no repetirlo. */
+  lastAlert: text("last_alert"),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  ...timestamps,
+});
+
+/**
  * Webhook de notificación de la organización (Slack, Discord o HTTP genérico).
  * Avisa cuando un agente pide permiso o una tarea termina/falla. Siempre pasa por `guarded-fetch` (anti-SSRF).
  */
@@ -596,8 +617,8 @@ export const notificationWebhook = pgTable(
     url: text("url").notNull(),
     /** `generic` | `slack` | `discord` */
     kind: text("kind").notNull().default("generic"),
-    /** Lista de eventos suscritos: `approval_needed`, `task_completed`, `task_failed`. */
-    events: jsonb("events").$type<string[]>().notNull().default(["approval_needed", "task_completed", "task_failed"]),
+    /** Lista de eventos suscritos: `approval_needed`, `task_completed`, `task_failed`, `budget_alert`. */
+    events: jsonb("events").$type<string[]>().notNull().default(["approval_needed", "task_completed", "task_failed", "budget_alert"]),
     /** Secreto HMAC opcional (cifrado) para firmar `X-MyOficina-Signature` en webhooks genéricos. */
     encryptedSecret: text("encrypted_secret"),
     enabled: boolean("enabled").notNull().default(true),

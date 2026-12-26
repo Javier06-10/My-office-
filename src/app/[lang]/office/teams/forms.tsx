@@ -16,7 +16,7 @@ export function StatusLine({ state, t }: { state: FormState; t: Dictionary["team
   const bad = state.status !== "saved";
   return (
     <p role={bad ? "alert" : "status"} className={`text-sm ${bad ? "text-danger" : "text-muted"}`}>
-      {state.status === "saved" ? t.saved : state.status === "forbidden" ? t.forbidden : t.error}
+      {state.status === "saved" ? t.saved : state.status === "forbidden" ? t.forbidden : state.status === "budget" ? t.budget : t.error}
     </p>
   );
 }

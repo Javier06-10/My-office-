@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { getDictionary, getLocale } from "@/i18n/dictionaries";
+import { BudgetBanner } from "./budget-banner";
 import { OfficeNav, OfficeNavFallback, type NavItem } from "./office-nav";
 import { SignOutButton } from "./sign-out-button";
 import { SiteHeader } from "./site-header";
@@ -20,12 +21,17 @@ export async function OfficeHeader() {
     { href: `/${lang}/office/usage`, label: dict.usage.nav, icon: "usage" },
   ];
   return (
-    <SiteHeader>
-      {/* usePathname() es dato de la petición en rutas con parámetros: va en Suspense (Next 16). */}
-      <Suspense fallback={<OfficeNavFallback items={items} label={o.title} />}>
-        <OfficeNav items={items} label={o.title} />
+    <>
+      <SiteHeader>
+        {/* usePathname() es dato de la petición en rutas con parámetros: va en Suspense (Next 16). */}
+        <Suspense fallback={<OfficeNavFallback items={items} label={o.title} />}>
+          <OfficeNav items={items} label={o.title} />
+        </Suspense>
+        <SignOutButton lang={lang} label={dict.common.signOut} />
+      </SiteHeader>
+      <Suspense fallback={null}>
+        <BudgetBanner lang={lang} t={dict.usage.budget} />
       </Suspense>
-      <SignOutButton lang={lang} label={dict.common.signOut} />
-    </SiteHeader>
+    </>
   );
 }

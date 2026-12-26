@@ -1,4 +1,5 @@
 import "server-only";
+import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { and, eq } from "drizzle-orm";
@@ -8,6 +9,8 @@ import { serverEnv } from "@/env";
 import { decryptSecret, encryptSecret, keyHint, parseKey } from "@/lib/crypto";
 import { trustedOrigins } from "@/lib/mcp";
 import { checkMcpUrl } from "@/lib/mcp/policy";
+import { assertWithinBudget } from "@/lib/usage/budget";
+import { withMeter, type UsageContext } from "@/lib/usage/meter";
 import { isKeyedProvider, KEYED_PROVIDERS, providerUsesBaseUrl, type KeyedProviderId, type ProviderId } from "./catalog";
 import { createDemoModel } from "./demo-model";
 import { withFallback } from "./fallback";
@@ -141,17 +144,25 @@ export class MissingCredentialError extends Error {
 /**
  * Modelo listo para `streamText`. Se instancia por petición con la clave que toque:
  * nunca se usa el proveedor global del AI SDK (que enviaría las peticiones a un gateway de terceros).
+ *
+ * `usage` dice a qué se carga el gasto. Es obligatorio: el modelo que se devuelve ya anota su consumo y respeta
+ * el tope mensual en cada llamada. Lanza `BudgetExceededError` si la organización ya está en el tope.
  */
 export async function getLanguageModel(
   organizationId: string,
   agent: { provider: string; model: string; name: string; params?: unknown },
-) {
-  const primary = await baseModel(organizationId, agent);
+  usage: UsageContext,
+): Promise<LanguageModelV4> {
+  if (agent.provider !== "demo") await assertWithinBudget(organizationId);
+  // El principal y el de respaldo llevan cada uno su contador: el gasto se anota al que de verdad respondió.
+  const metered = async (m: { provider: string; model: string; name: string }) =>
+    withMeter(await baseModel(organizationId, m), { organizationId, provider: m.provider, model: m.model, context: usage });
+  const primary = await metered(agent);
   // Modelo de respaldo (parámetros del agente): solo si está configurado, es distinto y tiene clave.
   const p = parseParams(agent.params);
   if (!p.fallbackProvider || !p.fallbackModel || (p.fallbackProvider === agent.provider && p.fallbackModel === agent.model)) return primary;
   try {
-    const backup = await baseModel(organizationId, { provider: p.fallbackProvider, model: p.fallbackModel, name: agent.name });
+    const backup = await metered({ provider: p.fallbackProvider, model: p.fallbackModel, name: agent.name });
     return withFallback(primary, backup, (err) =>
       console.warn("[providers] el modelo principal falló; se usa el de respaldo", {
         agent: agent.name,

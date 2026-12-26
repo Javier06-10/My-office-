@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
+import { isBudgetExceeded } from "@/lib/usage/budget-rules";
 import { isLocale } from "@/i18n/config";
 import type { UIMessage } from "ai";
 import { createConversation, getAgent, getConversation, listConversations, loadMessages, setAgentFocus } from "@/lib/agents";
@@ -49,7 +50,7 @@ export async function createTaskFromChatAction(data: {
   teamId: string;
   title: string;
   brief: string;
-}): Promise<{ ok: true; url: string } | { ok: false; error: "invalid" | "no_members" | "unauthorized" }> {
+}): Promise<{ ok: true; url: string } | { ok: false; error: "invalid" | "no_members" | "unauthorized" | "budget" }> {
   const parsed = z
     .object({
       lang: z.string().refine(isLocale),
@@ -64,7 +65,13 @@ export async function createTaskFromChatAction(data: {
   const team = await getTeam(ctx.organizationId, parsed.data.teamId);
   if (!team) return { ok: false, error: "invalid" };
   if ((await teamMembers(ctx.organizationId, team.id)).length === 0) return { ok: false, error: "no_members" };
-  const taskId = await createTask(ctx.organizationId, team.id, ctx.userId, parsed.data.title, parsed.data.brief);
+  let taskId: string;
+  try {
+    taskId = await createTask(ctx.organizationId, team.id, ctx.userId, parsed.data.title, parsed.data.brief);
+  } catch (err) {
+    if (isBudgetExceeded(err)) return { ok: false, error: "budget" };
+    throw err;
+  }
   revalidatePath(`/${parsed.data.lang}/office`, "layout");
   return { ok: true, url: `/${parsed.data.lang}/office/teams/${team.id}/tasks/${taskId}` };
 }
@@ -80,7 +87,7 @@ export async function draftTaskFromChatAction(conversationId: string): Promise<T
   if (!agent) return null;
   const [messages, teams] = await Promise.all([loadMessages(conversation.id), assignableTeams(ctx.organizationId)]);
   try {
-    const model = await getLanguageModel(ctx.organizationId, agent);
+    const model = await getLanguageModel(ctx.organizationId, agent, { source: "draft", agentId: agent.id, userId: ctx.userId });
     return await draftTaskFromConversation(model, messages, agent.name, teams);
   } catch {
     return null;

@@ -3,6 +3,7 @@ import { and, desc, eq, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { taskSchedule, team } from "@/db/schema";
 import { createTask } from "@/lib/office/orchestrator";
+import { isBudgetExceeded } from "@/lib/usage/budget-rules";
 import { nextCronRun } from "./cron";
 
 /**
@@ -111,6 +112,12 @@ export async function dispatchDueSchedules(now: Date = new Date()): Promise<numb
       await db.update(taskSchedule).set({ lastTaskId: taskId }).where(eq(taskSchedule.id, s.id));
       fired += 1;
     } catch (err) {
+      if (isBudgetExceeded(err)) {
+        // En el tope de gasto se salta esta ejecución (no se acumulan): la siguiente se intentará a su hora.
+        await db.update(taskSchedule).set({ lastRunAt: s.lastRunAt }).where(eq(taskSchedule.id, s.id));
+        console.warn("[schedules] ejecución saltada: límite mensual de gasto alcanzado", { scheduleId: s.id });
+        continue;
+      }
       console.error("[schedules] no se pudo crear la tarea programada", { scheduleId: s.id, err });
     }
   }

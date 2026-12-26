@@ -10,7 +10,8 @@ import { createTask } from "@/lib/office/orchestrator";
 import { getLanguageModel } from "@/lib/providers";
 import { callSettings } from "@/lib/providers/params";
 import { enqueue } from "@/lib/queue";
-import { recordUsage } from "@/lib/usage";
+import { assertWithinBudget, budgetAlert } from "@/lib/usage/budget";
+import { isBudgetExceeded } from "@/lib/usage/budget-rules";
 import {
   mentionedSpeaker,
   opinionPrompt,
@@ -100,7 +101,7 @@ async function teamsWithMembers(organizationId: string, teamIds: string[]) {
     .map((t) => ({ ...t, members: members.filter((m) => m.teamId === t.id).map(({ id, name, role }) => ({ id, name, role })) }));
 }
 
-export type StartError = "no_president" | "no_teams";
+export type StartError = "no_president" | "no_teams" | "budget";
 
 /** Convoca una junta y la pone en marcha (la conduce el worker). */
 export async function startMeeting(
@@ -112,6 +113,7 @@ export async function startMeeting(
   if (!president) return { ok: false, error: "no_president" };
   const teams = (await teamsWithMembers(organizationId, [...new Set(input.teamIds)])).filter((t) => t.members.length > 0);
   if (teams.length === 0) return { ok: false, error: "no_teams" };
+  if ((await budgetAlert(organizationId)).state === "reached") return { ok: false, error: "budget" };
   const id = crypto.randomUUID();
   await db.insert(boardMeeting).values({
     id,
@@ -219,6 +221,8 @@ export async function addUserMessage(organizationId: string, userId: string, mee
 export async function decideMeeting(organizationId: string, userId: string, meetingId: string, input: { decision: string; tasks: ProposedTask[] }) {
   const view = await meetingView(organizationId, meetingId);
   if (!view || view.meeting.status !== "awaiting_decision") return null;
+  // Antes de cerrarla: si no se pueden crear las tareas por el tope de gasto, la junta sigue abierta.
+  if (input.tasks.length > 0) await assertWithinBudget(organizationId);
   const now = new Date();
   // Transición atómica primero: si dos peticiones compiten, solo una cierra la junta y crea las tareas.
   const closed = await db
@@ -300,7 +304,13 @@ async function speak(m: MeetingRow, who: AgentRow, opts: { role: "president" | "
   try {
     let failure: unknown = null;
     const result = streamText({
-      model: await getLanguageModel(m.organizationId, who),
+      model: await getLanguageModel(m.organizationId, who, {
+        source: "meeting",
+        agentId: who.id,
+        teamId: opts.teamId ?? null,
+        meetingId: m.id,
+        userId: m.createdBy,
+      }),
       system: kit.instructions,
       prompt: opts.prompt,
       ...callSettings(who),
@@ -319,24 +329,13 @@ async function speak(m: MeetingRow, who: AgentRow, opts: { role: "president" | "
       }
     }
     if (failure) throw failure;
-    await recordUsage({
-      organizationId: m.organizationId,
-      source: "meeting",
-      provider: who.provider,
-      model: who.model,
-      usage: await result.totalUsage,
-      agentId: who.id,
-      teamId: opts.teamId ?? null,
-      meetingId: m.id,
-      userId: m.createdBy,
-    });
     await db.update(boardMeetingMessage).set({ content: text || "(sin respuesta)", status: "done" }).where(eq(boardMeetingMessage.id, msg.id));
     return text;
   } catch (err) {
     console.error("[junta] un participante falló", { meetingId: m.id, agentId: who.id, err });
     await db
       .update(boardMeetingMessage)
-      .set({ content: text || "No pudo intervenir (revisa su proveedor y modelo).", status: "failed" })
+      .set({ content: text || (isBudgetExceeded(err) ? "No pudo intervenir: se alcanzó el límite mensual de gasto." : "No pudo intervenir (revisa su proveedor y modelo)."), status: "failed" })
       .where(eq(boardMeetingMessage.id, msg.id));
     throw err;
   } finally {
@@ -352,7 +351,13 @@ async function fail(meetingId: string, err: unknown) {
   console.error("[junta] fallida", { meetingId, err });
   await db
     .update(boardMeeting)
-    .set({ status: "failed", error: "La Presidencia no pudo conducir la junta. Revisa su proveedor y modelo.", updatedAt: new Date() })
+    .set({
+      status: "failed",
+      error: isBudgetExceeded(err)
+        ? "Se alcanzó el límite mensual de gasto. Súbelo en Consumo y convoca la junta otra vez."
+        : "La Presidencia no pudo conducir la junta. Revisa su proveedor y modelo.",
+      updatedAt: new Date(),
+    })
     .where(eq(boardMeeting.id, meetingId));
 }
 

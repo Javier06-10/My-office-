@@ -12,7 +12,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.mts",
     "mcp:dev": "tsx scripts/dev-mcp-server.mts",
-    "worker": "node --conditions=react-server --import tsx scripts/worker.mts"
+    "worker": "node --conditions=react-server --import tsx scripts/worker.mts",
+    "logos": "tsx scripts/logos.mts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.110",
@@ -44,6 +45,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@iconify-json/devicon": "^1.2.95",
+    "@iconify-json/logos": "^1.2.21",
+    "@iconify-json/simple-icons": "^1.2.107",
+    "@lobehub/icons-static-svg": "^1.107.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/negotiator": "^0.6.5",

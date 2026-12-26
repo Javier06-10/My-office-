@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandLogo } from "@/components/brand-logo";
 import { useActionState } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/es";
@@ -42,7 +43,10 @@ export function ProviderKeyForm({ lang, provider, label, orgKeyHint, orgBaseUrl,
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-medium">{label}</h2>
+        <h2 className="flex items-center gap-3 font-medium">
+          <BrandLogo id={provider} name={label} size="sm" />
+          {label}
+        </h2>
         <span className="text-sm text-muted">
           {configured
             ? usesBaseUrl

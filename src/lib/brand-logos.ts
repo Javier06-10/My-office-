@@ -1,0 +1,25 @@
+/** Generado por `npm run logos` (scripts/logos.mts): no editar a mano. Ids con archivo en `public/logos/`. */
+export const BRAND_LOGOS: ReadonlySet<string> = new Set([
+  "anthropic",
+  "asana",
+  "atlassian",
+  "canva",
+  "exa",
+  "figma",
+  "firecrawl",
+  "github",
+  "google",
+  "google-drive",
+  "hubspot",
+  "jina",
+  "linear",
+  "notion",
+  "openai",
+  "openrouter",
+  "sentry",
+  "slack",
+  "stripe",
+  "supabase",
+  "tavily",
+  "vercel"
+]);

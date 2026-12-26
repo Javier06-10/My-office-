@@ -109,7 +109,7 @@ export function ConnectorsView(p: Props) {
         {p.connectors.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border bg-surface px-4 py-6 text-center text-sm text-muted">{t.yoursEmpty}</p>
         ) : (
-          <ul className="grid gap-3 md:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {p.connectors.map((c) => (
               <ConnectorCard key={c.id} c={c} {...p} onTeams={() => setModal({ kind: "teams", connector: c })} onNotice={setNotice} />
             ))}
@@ -144,7 +144,7 @@ export function ConnectorsView(p: Props) {
             </button>
           ))}
         </div>
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {visible.map((e) => (
             <li key={e.id}>
               <button

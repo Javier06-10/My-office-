@@ -9,6 +9,8 @@ const en: Dictionary = {
     appName: "MyOficina",
     language: "Language",
     signOut: "Sign out",
+    menu: "Menu",
+    more: "More",
     loading: "Loading…",
   },
   home: {

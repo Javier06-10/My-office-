@@ -6,11 +6,11 @@ import { LanguageSwitcher } from "./language-switcher";
 export async function SiteHeader({ children }: { children?: ReactNode }) {
   const [lang, dict] = await Promise.all([getLocale(), getDictionary()]);
   return (
-    <header className="flex items-center justify-between border-b border-border px-6 py-4">
+    <header className="relative flex items-center justify-between gap-4 border-b border-border px-4 py-4 sm:px-6">
       <Link href={`/${lang}`} className="font-semibold tracking-tight">
         {dict.common.appName}
       </Link>
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3 sm:gap-4">
         {children}
         {/* usePathname() es dato de la petición en rutas con parámetros: va en Suspense (Next 16). */}
         <Suspense fallback={<span className="w-16 text-sm text-muted">{lang.toUpperCase()}</span>}>

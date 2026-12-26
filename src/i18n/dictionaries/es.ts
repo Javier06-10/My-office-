@@ -11,6 +11,8 @@ const es = {
     appName: "MyOficina",
     language: "Idioma",
     signOut: "Cerrar sesión",
+    menu: "Menú",
+    more: "Más",
     loading: "Cargando…",
   },
   home: {

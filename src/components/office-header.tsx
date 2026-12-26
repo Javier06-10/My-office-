@@ -20,14 +20,23 @@ export async function OfficeHeader() {
     { href: `/${lang}/office/automations`, label: dict.automations.nav, icon: "automations" },
     { href: `/${lang}/office/usage`, label: dict.usage.nav, icon: "usage" },
   ];
+  const nav = {
+    items,
+    label: o.title,
+    labels: { menu: dict.common.menu, more: dict.common.more },
+    footer: <SignOutButton lang={lang} label={dict.common.signOut} />,
+  };
   return (
     <>
       <SiteHeader>
         {/* usePathname() es dato de la petición en rutas con parámetros: va en Suspense (Next 16). */}
-        <Suspense fallback={<OfficeNavFallback items={items} label={o.title} />}>
-          <OfficeNav items={items} label={o.title} />
+        <Suspense fallback={<OfficeNavFallback {...nav} />}>
+          <OfficeNav {...nav} />
         </Suspense>
-        <SignOutButton lang={lang} label={dict.common.signOut} />
+        {/* En pantallas pequeñas, cerrar sesión va dentro del menú. */}
+        <span className="hidden whitespace-nowrap lg:block">
+          <SignOutButton lang={lang} label={dict.common.signOut} />
+        </span>
       </SiteHeader>
       <Suspense fallback={null}>
         <BudgetBanner lang={lang} t={dict.usage.budget} />

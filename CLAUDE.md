@@ -116,3 +116,7 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
   nuevas (p. ej. variantes `2xl:` que no aparecen en el CSS).
 - Iconos: `lucide-react` (ISC). Nada de emojis como iconos. En componentes servidor → cliente se pasa la CLAVE del
   icono (string), no el componente (no es serializable).
+- Logotipos de marcas: `<BrandLogo>` + `npm run logos` (`scripts/logos.mts` → `public/logos/`), no iconos sueltos.
+- **Instalar dependencias en Windows puede romper el CI**: npm borra del `package-lock.json` entradas opcionales
+  que Linux necesita (`@emnapi/*`) y `npm ci` falla con «Missing … from lock file». Antes de subir un lock nuevo:
+  `npx -y npm@10 ci --dry-run --ignore-scripts --os=linux --cpu=x64` y revisar que el diff solo añade.

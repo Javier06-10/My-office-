@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** Piezas puras del orquestador (sin BD ni red), para poder probarlas. */
 
-export type Member = { agentId: string; name: string; role: string };
+export type Member = { agentId: string; name: string; role: string; skills?: string[] };
 export type PlannedStep = {
   title: string;
   instructions: string;
@@ -30,6 +30,33 @@ export const planSchema = z.object({
     .min(1)
     .max(MAX_PLAN_STEPS),
 });
+
+/**
+ * Forma que se le pide al modelo: sin límites y con todos los campos obligatorios (la salida estructurada de
+ * algunos proveedores lo exige). Un título largo de más no debe tirar el plan entero: se recorta en `fitSteps`.
+ */
+export const modelStepsSchema = z.array(
+  z.object({
+    title: z.string(),
+    instructions: z.string(),
+    agentId: z.string(),
+    dependsOn: z.array(z.number()),
+    reviewTarget: z.number().nullable(),
+  }),
+);
+export const modelPlanSchema = z.object({ steps: modelStepsSchema });
+
+/** Ajusta a los límites lo que devolvió el modelo; `sanitizePlan` valida después agentes y dependencias. */
+export function fitSteps(steps: PlannedStep[]): PlannedStep[] {
+  const index = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < MAX_PLAN_STEPS;
+  return steps.slice(0, MAX_PLAN_STEPS).map((s) => ({
+    agentId: s.agentId,
+    title: s.title.trim().slice(0, 120) || "Paso",
+    instructions: (s.instructions.trim() || s.title).slice(0, 4000) || "Haz tu parte del encargo.",
+    ...(s.dependsOn ? { dependsOn: s.dependsOn.filter(index) } : {}),
+    reviewTarget: index(s.reviewTarget) ? s.reviewTarget : null,
+  }));
+}
 
 const REVIEWER_RE = /(revis|review|test|qa|prueb|audit)/i;
 const DEV_RE = /(desarroll|dev|implement|program|c[oó]dig|engineer)/i;
@@ -151,11 +178,12 @@ export function stepsToResetForReview<T extends { id: string; position: number; 
 }
 
 export function planPrompt(brief: string, members: Member[]): string {
-  const list = members.map((m) => `- agentId: ${m.agentId} · ${m.name}${m.role ? ` (${m.role})` : ""}`).join("\n");
+  const list = members.map((m) => `- agentId: ${m.agentId} · ${m.name}${m.role ? ` (${m.role})` : ""}${m.skills?.length ? ` · skills: ${m.skills.join(", ")}` : ""}`).join("\n");
   return [
     "Eres el líder de un equipo. Reparte este encargo en pasos ordenados (máximo " + MAX_PLAN_STEPS + ").",
     "Cada paso lo hace UN miembro (usa su agentId exacto) y debe tener un título corto e instrucciones claras.",
     "Puedes indicar `dependsOn` (índices 0..n-1 de pasos previos que deben terminar antes). Pasos independientes con las mismas dependencias pueden ejecutarse en paralelo.",
+    "Reparte la carga: da a cada paso el miembro cuyo rol y skills encajen mejor y separa en paralelo lo que no dependa entre sí.",
     "En pasos de revisión o pruebas que puedan pedir correcciones a un paso anterior, indica `reviewTarget` (índice 0-based del paso a corregir).",
     "",
     "Miembros:",

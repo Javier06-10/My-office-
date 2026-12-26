@@ -45,6 +45,16 @@ export function TaskForm({ lang, teamId, t }: { lang: Locale; teamId: string; t:
           {t.taskBrief}
           <textarea name="brief" required rows={5} maxLength={20_000} placeholder={t.taskBriefPlaceholder} className={field} />
         </label>
+        <label className="flex max-w-48 flex-col gap-1 text-sm">
+          {t.priority}
+          <select name="priority" defaultValue="1" className={field}>
+            {(["0", "1", "2"] as const).map((p) => (
+              <option key={p} value={p}>
+                {t.priorities[p]}
+              </option>
+            ))}
+          </select>
+        </label>
         <div>
           <button type="submit" disabled={pending} className={primaryButton}>
             {t.createTask}

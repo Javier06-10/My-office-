@@ -1,7 +1,7 @@
 import "server-only";
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4StreamPart, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { LanguageModelUsage } from "ai";
-import { alertIfNeeded, assertWithinBudget } from "./budget";
+import { alertIfNeeded, assertTaskBudget, assertWithinBudget } from "./budget";
 import { recordUsage, type RecordUsageInput } from "./index";
 
 /** A qué se carga el gasto de las llamadas de un modelo. */
@@ -18,6 +18,10 @@ export function withMeter(model: LanguageModelV4, o: { organizationId: string; p
     await recordUsage({ ...o.context, organizationId: o.organizationId, provider: o.provider, model: o.model, usage });
     if (!free) await alertIfNeeded(o.organizationId);
   };
+  const check = async () => {
+    await assertWithinBudget(o.organizationId);
+    if (o.context.taskId) await assertTaskBudget(o.context.taskId);
+  };
   return {
     specificationVersion: "v4",
     provider: model.provider,
@@ -26,14 +30,14 @@ export function withMeter(model: LanguageModelV4, o: { organizationId: string; p
       return model.supportedUrls;
     },
     async doGenerate(options) {
-      if (!free) await assertWithinBudget(o.organizationId);
+      if (!free) await check();
       const result = await model.doGenerate(options);
       const text = result.content.map((c) => ("text" in c ? c.text : "input" in c ? c.input : "")).join("");
       await record(reported(result.usage) ?? estimateUsage(options, text.length));
       return result;
     },
     async doStream(options) {
-      if (!free) await assertWithinBudget(o.organizationId);
+      if (!free) await check();
       const result = await model.doStream(options);
       return { ...result, stream: meterStream(result.stream, options, record) };
     },

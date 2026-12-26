@@ -120,3 +120,17 @@ Plan vivo: `docs/plan.md` (decisiones, arquitectura, fases, pendientes). Leerlo 
 - **Instalar dependencias en Windows puede romper el CI**: npm borra del `package-lock.json` entradas opcionales
   que Linux necesita (`@emnapi/*`) y `npm ci` falla con «Missing … from lock file». Antes de subir un lock nuevo:
   `npx -y npm@10 ci --dry-run --ignore-scripts --os=linux --cpu=x64` y revisar que el diff solo añade.
+
+## Presidencia, skills y carga
+- `team.presidentManaged` (por defecto sí): la Presidencia sustituye al usuario en plan, pasos fallidos y entrega.
+  NO cambia permisos de herramientas ni PR. Preguntas y depuración de respuestas en `direction-rules.ts` (puro) y
+  `direction.ts` (llamadas); los cambios de estado, solo en `orchestrator.ts`. Si no responde, decide el usuario:
+  nunca se da por aprobado. Máx. `MAX_INTERVENTIONS` correcciones por tarea y después `needs_attention`.
+- Reparto entre equipos: subtareas (`task.parentTaskId`, un solo nivel, `dependsOnTaskIds`); la principal no ocupa
+  sitio y une resultados en `finalizeTask`. No se reparte entre equipos con el mismo repositorio.
+- Turnos: `dispatch.ts` (`maxActiveTasks`, prioridad con envejecimiento). Toda salida de `planning`/`running` debe
+  llamar a `freeSlot()`. Un agente = un paso a la vez (`claimStep`). Cola: prioridad → organización con menos trabajo.
+- Tope por tarea (`budgetMicros`, común a sus subtareas): lo comprueba `meter.ts` antes de cada llamada. Con modelos sin
+  tarifa conocida el coste es 0 y el tope no frena.
+- Skills de un agente = suyas + de sus equipos (`team_skill`) + prestadas a la tarea (`task_skill`): `effectiveSkills()`.
+- Esquemas para modelos: sin límites y con todos los campos obligatorios (`modelStepsSchema`); recortar después.

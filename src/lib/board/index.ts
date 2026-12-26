@@ -7,6 +7,7 @@ import { buildAgentToolkit } from "@/lib/agent-tools";
 import { createAgent, defaultOfficeId } from "@/lib/agents";
 import { resolveAppearance } from "@/lib/office/appearance";
 import { createTask } from "@/lib/office/orchestrator";
+import { getPresident } from "@/lib/office/president";
 import { getLanguageModel } from "@/lib/providers";
 import { callSettings } from "@/lib/providers/params";
 import { enqueue } from "@/lib/queue";
@@ -40,18 +41,7 @@ export const DEFAULT_PRESIDENT_PROMPT =
 // Presidente
 // --------------------------------------------------------------------------------------------------------
 
-export async function getPresident(organizationId: string): Promise<AgentRow | null> {
-  const officeId = await defaultOfficeId(organizationId);
-  if (!officeId) return null;
-  const [o] = await db.select({ presidentAgentId: office.presidentAgentId }).from(office).where(eq(office.id, officeId)).limit(1);
-  if (!o?.presidentAgentId) return null;
-  const [a] = await db
-    .select()
-    .from(agent)
-    .where(and(eq(agent.organizationId, organizationId), eq(agent.id, o.presidentAgentId)))
-    .limit(1);
-  return a ?? null;
-}
+export { getPresident };
 
 /** Nombra presidente a un agente que ya existe. */
 export async function setPresident(organizationId: string, agentId: string | null) {
@@ -125,7 +115,7 @@ export async function startMeeting(
     createdBy: userId,
   });
   await db.insert(boardMeetingTeam).values(teams.map((t) => ({ meetingId: id, teamId: t.id })));
-  await enqueue("meeting.run", { meetingId: id });
+  await enqueue("meeting.run", { meetingId: id }, { priority: 0, organizationId });
   return { ok: true, id };
 }
 
@@ -212,7 +202,7 @@ export async function addUserMessage(organizationId: string, userId: string, mee
   // Durante la ronda, los siguientes turnos ya lo leen; después, se responde expresamente.
   if (m.status === "awaiting_decision") {
     await db.update(boardMeeting).set({ status: "running", updatedAt: new Date() }).where(eq(boardMeeting.id, m.id));
-    await enqueue("meeting.reply", { meetingId: m.id });
+    await enqueue("meeting.reply", { meetingId: m.id }, { priority: 0, organizationId });
   }
   return true;
 }

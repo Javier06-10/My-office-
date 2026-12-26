@@ -275,6 +275,12 @@ export const team = pgTable(
     autonomous: boolean("autonomous").notNull().default(false),
     /** Con el modo autónomo, aprobar también las herramientas que piden permiso (riesgo: lo elige el usuario). */
     autoApproveTools: boolean("auto_approve_tools").notNull().default(false),
+    /** La Presidencia dirige sus tareas: aprueba el plan, rescata pasos fallidos y valida la entrega. */
+    presidentManaged: boolean("president_managed").notNull().default(true),
+    /** Tareas en marcha a la vez; el resto espera en cola por prioridad. */
+    maxActiveTasks: integer("max_active_tasks").notNull().default(2),
+    /** Tope de gasto estimado por tarea en microdólares (null = sin tope). Se copia a cada tarea al crearla. */
+    taskBudgetMicros: integer("task_budget_micros").default(2_000_000),
     ...timestamps,
   },
   (t) => [
@@ -320,9 +326,27 @@ export const task = pgTable(
     /** Commit base del repo cuando empezó a trabajar (todas las ramas parten de aquí). */
     baseSha: text("base_sha"),
     prUrl: text("pr_url"),
+    /** La dirige la Presidencia (copiado del equipo al crearla). */
+    managed: boolean("managed").notNull().default(false),
+    /** 0 = urgente, 1 = normal, 2 = baja. */
+    priority: integer("priority").notNull().default(1),
+    /** Subtarea de otra tarea que la Presidencia repartió entre equipos (un solo nivel). */
+    parentTaskId: text("parent_task_id").references((): AnyPgColumn => task.id, { onDelete: "cascade" }),
+    /** Tareas hermanas que deben terminar antes de empezar esta. */
+    dependsOnTaskIds: jsonb("depends_on_task_ids").$type<string[]>().notNull().default([]),
+    /** Tope de gasto estimado en microdólares; las subtareas comparten el de su tarea principal. */
+    budgetMicros: integer("budget_micros"),
+    /** Correcciones de la Presidencia ya gastadas (rescates y entregas devueltas). */
+    interventions: integer("interventions").notNull().default(0),
+    /** Criterios de aceptación que fijó la Presidencia al revisar el plan. */
+    acceptance: jsonb("acceptance").$type<string[]>().notNull().default([]),
+    /** Por qué está parada en `needs_attention`: `budget` | `stuck` | `delivery`. */
+    pauseReason: text("pause_reason"),
     ...timestamps,
   },
   (t) => [
+    index("task_parent_task_id_idx").on(t.parentTaskId),
+    index("task_team_status_idx").on(t.teamId, t.status),
     index("task_organization_id_idx").on(t.organizationId),
     index("task_team_id_idx").on(t.teamId, t.createdAt),
     index("task_created_by_idx").on(t.createdBy),
@@ -389,6 +413,10 @@ export const job = pgTable(
     runAfter: timestamp("run_after", { withTimezone: true }).notNull().defaultNow(),
     lockedAt: timestamp("locked_at", { withTimezone: true }),
     attempts: integer("attempts").notNull().default(0),
+    /** 0 = urgente, 1 = normal, 2 = baja (sube un nivel cada 10 min de espera). */
+    priority: integer("priority").notNull().default(1),
+    /** Para repartir los workers entre organizaciones. */
+    organizationId: text("organization_id"),
     lastError: text("last_error"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -658,4 +686,32 @@ export const taskSchedule = pgTable(
     index("task_schedule_org_idx").on(t.organizationId),
     index("task_schedule_due_idx").on(t.enabled, t.nextRunAt),
   ],
+);
+
+/** Skills de un equipo: las tienen todos sus miembros, como los conectores (`team_mcp_server`). */
+export const teamSkill = pgTable(
+  "team_skill",
+  {
+    teamId: text("team_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skill.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.skillId] }), index("team_skill_skill_id_idx").on(t.skillId)],
+);
+
+/** Skills que la Presidencia presta a una tarea: solo valen en sus pasos, mientras dura. */
+export const taskSkill = pgTable(
+  "task_skill",
+  {
+    taskId: text("task_id")
+      .notNull()
+      .references(() => task.id, { onDelete: "cascade" }),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skill.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.skillId] }), index("task_skill_skill_id_idx").on(t.skillId)],
 );

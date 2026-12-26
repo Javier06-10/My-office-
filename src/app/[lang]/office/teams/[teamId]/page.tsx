@@ -16,6 +16,9 @@ import { requireOrg } from "@/lib/session";
 import { deleteTeamAction, setTeamCategoryAction } from "../actions";
 import { isTeamCategory, TEAM_CATEGORIES } from "@/lib/office/categories";
 import { TaskForm } from "../forms";
+import { getPresident } from "@/lib/office/president";
+import { listSkills, teamSkills } from "@/lib/skills";
+import { DirectionForm, TeamSkillsForm } from "./direction-form";
 import { MembersForm } from "./members-form";
 import { NewMemberForm } from "./new-member-form";
 import { SuggestedAgents } from "./suggested-agents";
@@ -44,11 +47,14 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
   const ctx = await requireOrg(lang);
   const team = await getTeam(ctx.organizationId, teamId);
   if (!team) notFound();
-  const [members, agents, tasks, providers] = await Promise.all([
+  const [members, agents, tasks, providers, president, skills, linkedSkills] = await Promise.all([
     teamMembers(ctx.organizationId, team.id),
     listAgents(ctx.organizationId),
     listTasks(ctx.organizationId, team.id),
     availableProviders(ctx.organizationId),
+    getPresident(ctx.organizationId),
+    listSkills(ctx.organizationId),
+    teamSkills(ctx.organizationId, team.id),
   ]);
   const manager = canManage(ctx);
   const t = dict.teams;
@@ -138,7 +144,11 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
                     href={`/${lang}/office/teams/${team.id}/tasks/${tk.id}`}
                     className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 hover:border-accent"
                   >
-                    <span className="truncate text-sm font-medium">{tk.title}</span>
+                    <span className="min-w-0 truncate text-sm font-medium">
+                      {tk.title}
+                      {tk.priority !== 1 && <span className="ml-2 text-xs font-normal text-muted">{t.priorities[tk.priority === 0 ? "0" : "2"]}</span>}
+                      {tk.parentTaskId && <span className="ml-2 text-xs font-normal text-muted">{dict.direction.subtask}</span>}
+                    </span>
                     <StatusBadge status={tk.status} label={dict.task.status[tk.status as TaskStatus] ?? tk.status} />
                   </Link>
                 </li>
@@ -160,6 +170,21 @@ async function Content({ lang, dict, params }: { lang: Locale; dict: Dictionary;
               tm={dict.newMember}
             />
             <MembersForm lang={lang} teamId={team.id} rows={rows} leadAgentId={team.leadAgentId} t={t} ts={dict.suggested} />
+            <DirectionForm
+              lang={lang}
+              teamId={team.id}
+              presidentName={president?.name ?? null}
+              current={{ managed: team.presidentManaged, maxActiveTasks: team.maxActiveTasks, budgetUsd: team.taskBudgetMicros === null ? null : team.taskBudgetMicros / 1_000_000 }}
+              t={dict.direction}
+              tm={t}
+            />
+            <TeamSkillsForm
+              lang={lang}
+              teamId={team.id}
+              skills={skills.map((s) => ({ id: s.id, name: s.name, description: s.description, checked: linkedSkills.some((l) => l.id === s.id) }))}
+              t={dict.direction}
+              tm={t}
+            />
             {providers.length > 0 && members.length > 0 && (
               <TeamModelForm
                 lang={lang}

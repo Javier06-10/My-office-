@@ -127,6 +127,13 @@
       "when": 1798308873158,
       "tag": "0017_tope_gasto",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798314507584,
+      "tag": "0018_direccion_presidencia",
+      "breakpoints": true
     }
   ]
 }

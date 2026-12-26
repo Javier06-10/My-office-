@@ -7,7 +7,7 @@ import { sensitiveToolPrefixes } from "@/lib/connectors";
 import { connectAgentMcp } from "@/lib/mcp";
 import { classifyTool, isAlwaysAskTool } from "@/lib/mcp/policy";
 import { isToolBlocked, parseParams, toolNeedsApproval, type AgentParams } from "@/lib/providers/params";
-import { agentSkills, loadSkillTool } from "@/lib/skills";
+import { effectiveSkills, loadSkillTool } from "@/lib/skills";
 import { skillsIndexPrompt } from "@/lib/skills/parse";
 
 export const LOAD_SKILL = "load_skill";
@@ -48,11 +48,13 @@ export async function buildAgentToolkit(
     extraRequiresApproval?: (name: string) => boolean;
     /** Solo lectura (p. ej. juntas de decisión): ofrece únicamente herramientas de consulta sin efectos ni aprobación. */
     readOnly?: boolean;
+    /** Paso de una tarea: suma las skills que la Presidencia le prestó. */
+    taskId?: string;
   } = {},
 ): Promise<AgentToolkit> {
   const params = parseParams(agent.params);
   const [skills, mcp, memories, knowledge, sensitive] = await Promise.all([
-    agentSkills(organizationId, agent.id),
+    effectiveSkills(organizationId, agent.id, opts.taskId),
     connectAgentMcp(organizationId, agent.id, { allConnectors: opts.allConnectors }),
     listMemories(organizationId, agent.id),
     listKnowledge(organizationId, agent.id),

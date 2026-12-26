@@ -76,3 +76,8 @@ export function skillsIndexPrompt(skills: { name: string; description: string }[
     list,
   ].join("\n");
 }
+
+/** Vuelve a escribir una skill guardada como SKILL.md (para editarla). */
+export function skillMarkdown(s: ParsedSkill): string {
+  return `---\nname: ${s.name}\ndescription: |\n${s.description.split("\n").map((l) => `  ${l}`).join("\n")}\n---\n${s.body}\n`;
+}

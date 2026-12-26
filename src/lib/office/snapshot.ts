@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { agent, agentMcpServer, agentSkill, department, mcpServer, officeEvent, skill, task, team, teamMember } from "@/db/schema";
+import { agent, agentMcpServer, agentSkill, department, mcpServer, officeEvent, skill, task, team, teamMember, teamSkill } from "@/db/schema";
 import { resolveAppearance, resolveRoomColor, type Appearance } from "./appearance";
 import { agentScreen, type ScreenKind } from "./categories";
 import type { OfficeEvent } from "./events";
@@ -121,6 +121,15 @@ export async function officeSnapshot(organizationId: string): Promise<OfficeSnap
       .from(agentSkill)
       .innerJoin(skill, eq(skill.id, agentSkill.skillId))
       .where(eq(skill.organizationId, organizationId))
+      // Las suyas y las de sus equipos, sin repetir.
+      .union(
+        db
+          .select({ agentId: teamMember.agentId, name: skill.name })
+          .from(teamSkill)
+          .innerJoin(skill, eq(skill.id, teamSkill.skillId))
+          .innerJoin(teamMember, eq(teamMember.teamId, teamSkill.teamId))
+          .where(eq(skill.organizationId, organizationId)),
+      )
       .orderBy(asc(skill.name)),
     db
       .select({ agentId: agentMcpServer.agentId, name: mcpServer.name })

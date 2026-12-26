@@ -1,9 +1,9 @@
 import "server-only";
 import { and, eq, gte, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { organizationBudget, usageLedger } from "@/db/schema";
+import { organizationBudget, task, usageLedger } from "@/db/schema";
 import { serverEnv } from "@/env";
-import { BudgetExceededError, DEFAULT_ALERT_PERCENT, evaluateBudget, monthKey, monthStart, nextMonthStart, type BudgetLimits, type BudgetState } from "./budget-rules";
+import { BudgetExceededError, TaskBudgetExceededError, DEFAULT_ALERT_PERCENT, evaluateBudget, monthKey, monthStart, nextMonthStart, type BudgetLimits, type BudgetState } from "./budget-rules";
 import { formatUsdFromMicros, isPriced } from "./pricing";
 
 /**
@@ -71,6 +71,31 @@ export async function budgetAlert(organizationId: string, now: Date = new Date()
 /** Lanza `BudgetExceededError` si la organización ha llegado a su tope. Sin tope fijado, no hace nada. */
 export async function assertWithinBudget(organizationId: string, now: Date = new Date()): Promise<void> {
   if ((await budgetAlert(organizationId, now)).state === "reached") throw new BudgetExceededError();
+}
+
+/**
+ * Gasto y tope de una tarea. Las subtareas comparten el tope de su tarea principal: repartir el trabajo entre
+ * equipos no multiplica el presupuesto.
+ */
+export async function taskBudget(taskId: string): Promise<{ rootId: string; spentMicros: number; limitMicros: number | null } | null> {
+  const [t] = await db.select({ id: task.id, parentTaskId: task.parentTaskId }).from(task).where(eq(task.id, taskId)).limit(1);
+  if (!t) return null;
+  const rootId = t.parentTaskId ?? t.id;
+  const [[root], [spent]] = await Promise.all([
+    db.select({ budgetMicros: task.budgetMicros }).from(task).where(eq(task.id, rootId)).limit(1),
+    db
+      .select({ micros: sql`coalesce(sum(${usageLedger.estimatedCostMicros}), 0)`.mapWith(Number) })
+      .from(usageLedger)
+      .innerJoin(task, eq(task.id, usageLedger.taskId))
+      .where(or(eq(task.id, rootId), eq(task.parentTaskId, rootId))),
+  ]);
+  return { rootId, spentMicros: spent?.micros ?? 0, limitMicros: root?.budgetMicros ?? null };
+}
+
+/** Lanza `TaskBudgetExceededError` si la tarea (con sus subtareas) ha llegado a su tope. */
+export async function assertTaskBudget(taskId: string): Promise<void> {
+  const b = await taskBudget(taskId);
+  if (b && b.limitMicros !== null && b.spentMicros >= b.limitMicros) throw new TaskBudgetExceededError();
 }
 
 /** Fija (o quita, con `null`) los topes. Al cambiarlos se permite volver a avisar este mes. */

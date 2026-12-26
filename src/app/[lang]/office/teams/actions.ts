@@ -8,7 +8,7 @@ import { isBudgetExceeded } from "@/lib/usage/budget-rules";
 import { isLocale } from "@/i18n/config";
 import en from "@/i18n/dictionaries/en";
 import es from "@/i18n/dictionaries/es";
-import { approvePlan, cancelTask, createTask, resolveStepApprovals, retryTaskFromFailedStep, updateTaskPlan } from "@/lib/office/orchestrator";
+import { acceptDelivery, approvePlan, cancelTask, createTask, resolveStepApprovals, retryTaskFromFailedStep, updateTaskPlan } from "@/lib/office/orchestrator";
 import {
   createDepartment,
   createTeam,
@@ -21,6 +21,7 @@ import {
   setTeamCategory,
   setTeamModel,
   setTeamCodeSettings,
+  setTeamDirection,
   setTeamMembers,
   teamMembers,
 } from "@/lib/office/teams";
@@ -34,6 +35,8 @@ import { availableProviders } from "@/lib/providers";
 import { isProvider, isValidModelId } from "@/lib/providers/catalog";
 import { openTaskPullRequest } from "@/lib/workspace";
 import { canManage, getOrgContext } from "@/lib/org-context";
+import { dispatchTeam } from "@/lib/office/dispatch";
+import { setTeamSkills } from "@/lib/skills";
 
 export type FormState = { status: "idle" | "saved" | "error" | "forbidden" | "budget" };
 
@@ -140,6 +143,7 @@ export async function createTaskAction(_p: FormState, fd: FormData): Promise<For
       teamId: uuid,
       title: z.string().trim().min(1).max(120),
       brief: z.string().trim().min(1).max(20_000),
+      priority: z.enum(["0", "1", "2"]).default("1"),
     })
     .safeParse(Object.fromEntries(fd));
   if (!parsed.success) return { status: "error" };
@@ -150,7 +154,7 @@ export async function createTaskAction(_p: FormState, fd: FormData): Promise<For
   if (!team || (await teamMembers(ctx.organizationId, team.id)).length === 0) return { status: "error" };
   let taskId: string;
   try {
-    taskId = await createTask(ctx.organizationId, team.id, ctx.userId, parsed.data.title, parsed.data.brief);
+    taskId = await createTask(ctx.organizationId, team.id, ctx.userId, parsed.data.title, parsed.data.brief, { priority: Number(parsed.data.priority) });
   } catch (err) {
     if (isBudgetExceeded(err)) return { status: "budget" };
     throw err;
@@ -205,8 +209,9 @@ export async function saveTaskPlanAction(input: {
 
 export async function retryTaskAction(fd: FormData) {
   const parsed = z
-    .object({ lang, teamId: uuid, taskId: uuid, note: z.string().max(1500).optional() })
+    .object({ lang, teamId: uuid, taskId: uuid, note: z.string().max(1500).optional(), extraUsd: z.coerce.number().positive().max(1000).optional() })
     .safeParse({
+      extraUsd: fd.get("extraUsd") || undefined,
       lang: fd.get("lang"),
       teamId: fd.get("teamId"),
       taskId: fd.get("taskId"),
@@ -214,8 +219,58 @@ export async function retryTaskAction(fd: FormData) {
     });
   if (!parsed.success) return;
   const ctx = await getOrgContext(await headers());
-  if (ctx) await retryTaskFromFailedStep(ctx.organizationId, parsed.data.taskId, parsed.data.note ?? "");
+  if (!ctx) return;
+  // Ampliar el gasto es cosa de quien gestiona la organización.
+  if (parsed.data.extraUsd && !canManage(ctx)) return;
+  await retryTaskFromFailedStep(ctx.organizationId, parsed.data.taskId, parsed.data.note ?? "", Math.round((parsed.data.extraUsd ?? 0) * 1_000_000));
   revalidatePath(`/${parsed.data.lang}/office/teams/${parsed.data.teamId}/tasks/${parsed.data.taskId}`);
+}
+
+export async function acceptDeliveryAction(fd: FormData) {
+  const parsed = taskInput.safeParse(Object.fromEntries(fd));
+  if (!parsed.success) return;
+  const ctx = await getOrgContext(await headers());
+  if (ctx) await acceptDelivery(ctx.organizationId, parsed.data.taskId);
+  revalidatePath(`/${parsed.data.lang}/office/teams/${parsed.data.teamId}/tasks/${parsed.data.taskId}`);
+}
+
+export async function saveTeamDirectionAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const parsed = z
+    .object({
+      lang,
+      teamId: uuid,
+      maxActiveTasks: z.coerce.number().int().min(1).max(10),
+      budgetUsd: z.union([z.literal("").transform(() => null), z.coerce.number().min(0.01).max(1000)]),
+    })
+    .safeParse(Object.fromEntries(fd));
+  if (!parsed.success) return { status: "error" };
+  const ctx = await managerCtx();
+  if (!ctx) return { status: "forbidden" };
+  const team = await getTeam(ctx.organizationId, parsed.data.teamId);
+  if (!team) return { status: "error" };
+  await setTeamDirection(ctx.organizationId, team.id, {
+    presidentManaged: fd.get("managed") === "on",
+    maxActiveTasks: parsed.data.maxActiveTasks,
+    taskBudgetMicros: parsed.data.budgetUsd === null ? null : Math.round(parsed.data.budgetUsd * 1_000_000),
+  });
+  // Si ahora caben más tareas, entran las que esperaban.
+  await dispatchTeam(team.id);
+  revalidatePath(`/${parsed.data.lang}/office/teams/${team.id}`);
+  return { status: "saved" };
+}
+
+export async function saveTeamSkillsAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const parsed = z
+    .object({ lang, teamId: uuid, skillIds: z.array(uuid).max(200) })
+    .safeParse({ lang: fd.get("lang"), teamId: fd.get("teamId"), skillIds: fd.getAll("skillIds") });
+  if (!parsed.success) return { status: "error" };
+  const ctx = await managerCtx();
+  if (!ctx) return { status: "forbidden" };
+  const team = await getTeam(ctx.organizationId, parsed.data.teamId);
+  if (!team) return { status: "error" };
+  await setTeamSkills(ctx.organizationId, team.id, parsed.data.skillIds);
+  revalidatePath(`/${parsed.data.lang}/office`, "layout");
+  return { status: "saved" };
 }
 
 export async function cancelTaskAction(fd: FormData) {

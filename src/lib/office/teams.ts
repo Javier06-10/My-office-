@@ -1,8 +1,10 @@
 import "server-only";
 import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { agent, department, officeEvent, task, taskStep, team, teamMember } from "@/db/schema";
+import { agent, department, officeEvent, skill, task, taskSkill, taskStep, team, teamMember } from "@/db/schema";
 import { createAgent, defaultOfficeId } from "@/lib/agents";
+import { taskBudget } from "@/lib/usage/budget";
+import type { OfficeEventPayloads } from "./events";
 import { categoryHasWorkspace, type TeamCategory } from "./categories";
 
 /** Datos de departamentos, equipos y tareas. Todo filtra por `organizationId` del contexto verificado. */
@@ -125,7 +127,7 @@ export async function setTeamMembers(
 
 export async function listTasks(organizationId: string, teamId: string) {
   return db
-    .select({ id: task.id, title: task.title, status: task.status, createdAt: task.createdAt })
+    .select({ id: task.id, title: task.title, status: task.status, priority: task.priority, parentTaskId: task.parentTaskId, createdAt: task.createdAt })
     .from(task)
     .where(and(eq(task.organizationId, organizationId), eq(task.teamId, teamId)))
     .orderBy(desc(task.createdAt))
@@ -152,6 +154,45 @@ export async function eventsAfter(organizationId: string, taskId: string, afterI
     .where(and(eq(officeEvent.organizationId, organizationId), eq(officeEvent.taskId, taskId), gt(officeEvent.id, afterId)))
     .orderBy(asc(officeEvent.id))
     .limit(limit);
+}
+
+/** Cómo dirige la Presidencia una tarea (ya comprobada de la organización): decisiones, gasto, skills y subtareas. */
+export async function taskDirection(t: typeof task.$inferSelect) {
+  const [decisions, children, skills, budget] = await Promise.all([
+    db
+      .select({ id: officeEvent.id, payload: officeEvent.payload })
+      .from(officeEvent)
+      .where(and(eq(officeEvent.organizationId, t.organizationId), eq(officeEvent.taskId, t.id), eq(officeEvent.type, "president.decision")))
+      .orderBy(asc(officeEvent.id)),
+    db
+      .select({ id: task.id, title: task.title, status: task.status, teamId: task.teamId, teamName: team.name })
+      .from(task)
+      .innerJoin(team, eq(team.id, task.teamId))
+      .where(eq(task.parentTaskId, t.id))
+      .orderBy(asc(task.createdAt)),
+    db.select({ name: skill.name }).from(taskSkill).innerJoin(skill, eq(skill.id, taskSkill.skillId)).where(eq(taskSkill.taskId, t.id)).orderBy(asc(skill.name)),
+    taskBudget(t.id),
+  ]);
+  return {
+    managed: t.managed,
+    acceptance: t.acceptance,
+    decisions: decisions.map((d) => ({ id: d.id, ...(d.payload as OfficeEventPayloads["president.decision"]) })),
+    children,
+    skills: skills.map((s) => s.name),
+    budget,
+  };
+}
+export type TaskDirection = Awaited<ReturnType<typeof taskDirection>>;
+
+export async function setTeamDirection(
+  organizationId: string,
+  teamId: string,
+  s: { presidentManaged: boolean; maxActiveTasks: number; taskBudgetMicros: number | null },
+) {
+  await db
+    .update(team)
+    .set({ ...s, updatedAt: new Date() })
+    .where(and(eq(team.organizationId, organizationId), eq(team.id, teamId)));
 }
 
 export async function setDepartmentColor(organizationId: string, departmentId: string, color: string | null) {

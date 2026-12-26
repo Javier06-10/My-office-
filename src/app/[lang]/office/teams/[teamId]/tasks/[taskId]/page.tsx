@@ -11,13 +11,15 @@ import { getDictionary, getLocale } from "@/i18n/dictionaries";
 import type { Dictionary } from "@/i18n/dictionaries/es";
 import { listAgents } from "@/lib/agents";
 import { isTerminal, type StepStatus, type TaskStatus } from "@/lib/office/events";
-import { getTask, getTeam, taskSteps, teamMembers } from "@/lib/office/teams";
+import { getTask, getTeam, taskDirection, taskSteps, teamMembers } from "@/lib/office/teams";
+import { canManage } from "@/lib/org-context";
 import { requireOrg } from "@/lib/session";
 import { approvePlanAction, cancelTaskAction, openPullRequestAction, retryTaskAction } from "../../../actions";
 import { ChangesView } from "@/components/changes-view";
 import { TaskFiles } from "@/components/task-files";
 import { extractCodeFiles } from "@/lib/workspace/preview";
 import { taskChanges } from "@/lib/workspace";
+import { AttentionPanel, DirectionPanel } from "./direction-panel";
 import { LiveActivity, StepApprovals } from "./live";
 import { PlanEditor } from "./plan-editor";
 
@@ -50,12 +52,14 @@ async function Content({
   const ctx = await requireOrg(lang);
   const task = await getTask(ctx.organizationId, taskId);
   if (!task || task.teamId !== teamId) notFound();
-  const [steps, agents, team, members, changes, q] = await Promise.all([
+  const [steps, agents, team, members, changes, direction, parent, q] = await Promise.all([
     taskSteps(task.id),
     listAgents(ctx.organizationId),
     getTeam(ctx.organizationId, teamId),
     teamMembers(ctx.organizationId, teamId),
     taskChanges(task.id),
+    taskDirection(task),
+    task.parentTaskId ? getTask(ctx.organizationId, task.parentTaskId) : null,
     searchParams,
   ]);
   const prError = typeof q.prError === "string" && q.prError in dict.changes.prErrors ? (q.prError as keyof Dictionary["changes"]["prErrors"]) : null;
@@ -83,6 +87,14 @@ async function Content({
             <ArrowLeft aria-hidden className="h-4 w-4" /> {t.back}
           </Link>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">{task.title}</h1>
+          {parent && (
+            <p className="mt-1 text-sm text-muted">
+              {dict.direction.partOf}{" "}
+              <Link href={`/${lang}/office/teams/${parent.teamId}/tasks/${parent.id}`} className="underline">
+                {parent.title}
+              </Link>
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-3">
           <StatusBadge status={status} label={t.status[status] ?? status} />
@@ -102,6 +114,9 @@ async function Content({
         <p className="whitespace-pre-wrap text-sm">{task.brief}</p>
       </section>
 
+      {status === "queued" && <p className="text-sm text-muted">{task.dependsOnTaskIds.length > 0 ? dict.direction.queuedAfter : dict.direction.queuedHint}</p>}
+      {status === "needs_attention" && <AttentionPanel lang={lang} teamId={teamId} task={task} canRaiseBudget={canManage(ctx)} t={dict.direction} />}
+      <DirectionPanel lang={lang} data={direction} t={dict.direction} statusLabels={t.status} />
       {status === "planning" && <p className="text-sm text-muted">{t.planningHint}</p>}
       {status === "failed" && (
         <section className="flex flex-col gap-3 rounded-xl border border-danger/40 bg-surface p-4">
@@ -237,7 +252,7 @@ async function Content({
         </section>
       )}
 
-      <LiveActivity taskId={task.id} active={!isTerminal(status)} agentNames={agentNames} t={t} />
+      <LiveActivity taskId={task.id} active={!isTerminal(status)} agentNames={agentNames} t={t} decisions={dict.direction.actions} />
     </div>
   );
 }

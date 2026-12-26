@@ -49,6 +49,7 @@ async function drain() {
   const handlers = {
     "task.plan": (p: Record<string, unknown>) => m.orch.handlePlan(String(p.taskId)),
     "task.step": (p: Record<string, unknown>) => m.orch.handleStep(String(p.stepId)),
+    "task.rescue": (p: Record<string, unknown>) => m.orch.handleRescue(String(p.taskId), String(p.stepId), String(p.error)),
     "task.finalize": (p: Record<string, unknown>) => m.orch.handleFinalize(String(p.taskId)),
     "meeting.run": async () => {},
     "meeting.reply": async () => {},

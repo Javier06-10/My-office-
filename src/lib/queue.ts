@@ -13,15 +13,30 @@ import { job } from "@/db/schema";
  */
 export const LOCK_TIMEOUT_MINUTES = 15;
 
-export type JobType = "task.plan" | "task.step" | "task.finalize" | "meeting.run" | "meeting.reply";
+export type JobType = "task.plan" | "task.step" | "task.finalize" | "task.rescue" | "meeting.run" | "meeting.reply";
 export type QueuedJob = { id: string; type: JobType; payload: Record<string, unknown>; attempts: number };
 
-export async function enqueue(type: JobType, payload: Record<string, unknown>) {
-  await db.insert(job).values({ id: crypto.randomUUID(), type, payload });
+export type JobOptions = {
+  /** 0 = urgente, 1 = normal (por defecto), 2 = baja. */
+  priority?: number;
+  /** Para repartir los workers entre organizaciones. */
+  organizationId?: string;
+  delayMs?: number;
+};
+
+export async function enqueue(type: JobType, payload: Record<string, unknown>, o: JobOptions = {}) {
+  await db.insert(job).values({
+    id: crypto.randomUUID(),
+    type,
+    payload,
+    priority: o.priority ?? 1,
+    organizationId: o.organizationId ?? null,
+    ...(o.delayMs ? { runAfter: new Date(Date.now() + o.delayMs) } : {}),
+  });
 }
 
 /** Encola solo si no hay ya un trabajo `queued` o `running` idéntico (evita duplicados en pasos paralelos). */
-export async function enqueueUnique(type: JobType, payload: Record<string, unknown>): Promise<boolean> {
+export async function enqueueUnique(type: JobType, payload: Record<string, unknown>, o: JobOptions = {}): Promise<boolean> {
   const serialized = JSON.stringify(payload);
   const existing = await db.execute(sql`
     select id from ${job}
@@ -30,7 +45,7 @@ export async function enqueueUnique(type: JobType, payload: Record<string, unkno
        and payload = ${serialized}::jsonb
      limit 1`);
   if (rowsOf(existing).length > 0) return false;
-  await enqueue(type, payload);
+  await enqueue(type, payload, o);
   return true;
 }
 
@@ -42,6 +57,10 @@ function rowsOf(result: unknown): Row[] {
   return ((result as { rows?: Row[] }).rows ?? []) as Row[];
 }
 
+/**
+ * Siguiente trabajo: primero por prioridad (sube un nivel cada 10 min de espera, así una cola de urgentes no
+ * bloquea a las demás para siempre), luego la organización con menos trabajos en curso y por último el más antiguo.
+ */
 export async function claimNext(): Promise<QueuedJob | null> {
   const result = await db.execute(sql`
     update ${job}
@@ -50,7 +69,10 @@ export async function claimNext(): Promise<QueuedJob | null> {
        select id from ${job}
         where (status = 'queued' and run_after <= now())
            or (status = 'running' and locked_at < now() - make_interval(mins => ${LOCK_TIMEOUT_MINUTES}))
-        order by created_at
+        order by priority - floor(extract(epoch from (now() - created_at)) / 600),
+                 (select count(*) from ${job} busy
+                   where busy.status = 'running' and busy.organization_id = ${job.organizationId}),
+                 created_at
         for update skip locked
         limit 1)
     returning id, type, payload, attempts`);

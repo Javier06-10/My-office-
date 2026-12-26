@@ -5,7 +5,7 @@
  */
 import type { LanguageModelUsage } from "ai";
 
-export const USAGE_SOURCES = ["chat", "draft", "task_plan", "task_step", "task_summary", "meeting"] as const;
+export const USAGE_SOURCES = ["chat", "draft", "task_plan", "task_step", "task_summary", "president", "meeting"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 
 export type NormalizedUsage = {

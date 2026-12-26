@@ -47,11 +47,27 @@ export class BudgetExceededError extends Error {
   }
 }
 
+/** Se lanza en lugar de llamar al modelo cuando una tarea ha llegado a su propio tope de gasto. */
+export class TaskBudgetExceededError extends Error {
+  constructor() {
+    super("Tope de gasto de la tarea alcanzado");
+    this.name = "TaskBudgetExceededError";
+  }
+}
+
 /** Reconoce el error aunque el AI SDK lo haya envuelto (`cause`, `lastError`). */
 export function isBudgetExceeded(err: unknown): boolean {
+  return wraps(err, "BudgetExceededError");
+}
+
+export function isTaskBudgetExceeded(err: unknown): boolean {
+  return wraps(err, "TaskBudgetExceededError");
+}
+
+function wraps(err: unknown, name: string): boolean {
   let cur: unknown = err;
   for (let i = 0; i < 5 && cur instanceof Error; i++) {
-    if (cur.name === "BudgetExceededError") return true;
+    if (cur.name === name) return true;
     cur = (cur as { lastError?: unknown }).lastError ?? cur.cause;
   }
   return false;

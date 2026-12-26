@@ -23,12 +23,15 @@ tarea y la **oficina visual** (fase 4). Tipos en `src/lib/office/events.ts`.
 
 ## Ciclo de una tarea
 ```
-planning → awaiting_plan_approval → running ⇄ awaiting_approval → completed
-     └──────────────┴────────────────┴───────────→ failed / cancelled
+queued → planning → awaiting_plan_approval → running ⇄ awaiting_approval → completed
+            └──────────────┴────────────────┴───────────→ needs_attention / failed / cancelled
 ```
+- `queued` (v1.2): el equipo está al máximo de tareas (`team.maxActiveTasks`) o espera a otra subtarea.
+- `needs_attention` (v1.2): parada a la espera del usuario (tope de gasto de la tarea, intentos de la Presidencia
+  agotados o entrega no aceptada). Se reanuda, se acepta o se cancela.
 - `planning`: el **líder** del equipo propone un plan (pasos asignados a miembros).
 - `awaiting_plan_approval`: el usuario aprueba el plan (o cancela). Nada se ejecuta antes.
-- `running`: los pasos se ejecutan **en orden**; cada uno ve el encargo, el plan y lo que hicieron los
+- `running`: los pasos se ejecutan según sus dependencias (en paralelo si no dependen entre sí); cada uno ve el encargo, el plan y lo que hicieron los
   anteriores. Entre pasos se emite `handoff`.
 - `awaiting_approval`: un paso pidió una herramienta que necesita permiso; se reanuda al responder.
 - Al terminar, el líder escribe el **resumen final**.
@@ -41,6 +44,7 @@ planning → awaiting_plan_approval → running ⇄ awaiting_approval → comple
 | `step.status` | `{ stepId, status }` (`pending`, `running`, `awaiting_approval`, `completed`, `failed`, `skipped`) |
 | `step.output` | `{ stepId, preview }` — fragmento corto, no el resultado completo. Mientras escribe es el FINAL de lo escrito (`…texto`); al terminar, el principio del resultado. El texto completo en curso se lee en `GET /api/office/agents/{id}/live` |
 | `tool.called` | `{ stepId, tool, needsApproval, summary? }` (`summary`: el comando de bash o los datos resumidos) |
+| `president.decision` | `{ action, reason, skills? }` (v1.2; `action`: `approved`, `revised`, `split`, `retried`, `replanned`, `accepted`, `returned`, `stopped`) |
 | `handoff` | `{ fromAgentId, toAgentId, stepId }` |
 
 Ejemplo:

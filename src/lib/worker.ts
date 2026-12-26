@@ -1,7 +1,8 @@
 import "server-only";
 import { serverEnv } from "@/env";
 import { claimNext, completeJob, failJob, touchJob, type JobType } from "./queue";
-import { handleFinalize, handlePlan, handleStep } from "./office/orchestrator";
+import { dispatchQueued } from "./office/dispatch";
+import { handleFinalize, handlePlan, handleRescue, handleStep } from "./office/orchestrator";
 import { handleMeetingReply, handleMeetingRun } from "./board";
 import { dispatchDueSchedules } from "./automation/schedules";
 
@@ -11,9 +12,10 @@ const HEARTBEAT_MS = 60_000;
 /** Cada cuánto se comprueban tareas programadas (Cron). */
 const SCHEDULE_POLL_MS = 30_000;
 
-const handlers: Record<JobType, (payload: Record<string, unknown>) => Promise<void>> = {
+const handlers: Record<JobType, (payload: Record<string, unknown>, attempts: number) => Promise<void>> = {
   "task.plan": (p) => handlePlan(String(p.taskId)),
-  "task.step": (p) => handleStep(String(p.stepId)),
+  "task.step": (p, attempts) => handleStep(String(p.stepId), attempts),
+  "task.rescue": (p) => handleRescue(String(p.taskId), String(p.stepId), String(p.error ?? "")),
   "task.finalize": (p) => handleFinalize(String(p.taskId)),
   "meeting.run": (p) => handleMeetingRun(String(p.meetingId)),
   "meeting.reply": (p) => handleMeetingReply(String(p.meetingId)),
@@ -55,7 +57,7 @@ export function startWorker() {
       }, HEARTBEAT_MS);
       heartbeat.unref?.();
       try {
-        await handlers[next.type](next.payload);
+        await handlers[next.type](next.payload, next.attempts);
         await completeJob(next.id);
       } catch (err) {
         console.error("[worker] trabajo fallido", { id: next.id, type: next.type, err });
@@ -70,6 +72,7 @@ export function startWorker() {
   const scheduleTick = setInterval(() => {
     if (stopped) return;
     void dispatchDueSchedules().catch((err) => console.error("[worker] error al comprobar programaciones", err));
+    void dispatchQueued().catch((err) => console.error("[worker] error al dar turno a las tareas en cola", err));
   }, SCHEDULE_POLL_MS);
   scheduleTick.unref?.();
   console.log(`[worker] en marcha (concurrencia: ${concurrency})`);

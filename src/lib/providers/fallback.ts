@@ -1,5 +1,5 @@
 import type { LanguageModelV4 } from "@ai-sdk/provider";
-import { isBudgetExceeded } from "@/lib/usage/budget-rules";
+import { isBudgetExceeded, isTaskBudgetExceeded } from "@/lib/usage/budget-rules";
 
 /**
  * Modelo con respaldo: si la llamada al principal falla (clave caducada, modelo retirado, saturación, caída del
@@ -9,7 +9,7 @@ import { isBudgetExceeded } from "@/lib/usage/budget-rules";
  */
 export function withFallback(primary: LanguageModelV4, fallback: LanguageModelV4, onFallback?: (error: unknown) => void): LanguageModelV4 {
   const shouldFallback = (err: unknown, signal?: AbortSignal) =>
-    !signal?.aborted && !isBudgetExceeded(err) && !(err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError"));
+    !signal?.aborted && !isBudgetExceeded(err) && !isTaskBudgetExceeded(err) && !(err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError"));
 
   return {
     specificationVersion: "v4",

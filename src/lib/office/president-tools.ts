@@ -1,14 +1,17 @@
 import "server-only";
 import { dynamicTool, type ToolSet } from "ai";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { isBudgetExceeded } from "@/lib/usage/budget-rules";
 import { db } from "@/db";
-import { mcpServer, team, teamMcpServer } from "@/db/schema";
+import { mcpServer, skill, task, team, teamMcpServer, teamSkill } from "@/db/schema";
 import { listConnectors } from "@/lib/connectors";
 import { githubConfig, listInstallationRepos, listInstallations } from "@/lib/github";
 import { isRepoFullName } from "@/lib/github/core";
 import { createTask } from "@/lib/office/orchestrator";
+import { listSkills, skillUsage } from "@/lib/skills";
+import { teamLoads } from "@/lib/office/dispatch";
+import { digest } from "@/lib/office/direction-rules";
 import { listDepartments, listTeams, setTeamCodeSettings, teamMembers } from "@/lib/office/teams";
 
 /**
@@ -23,8 +26,10 @@ export const PRESIDENT_TOOLS = {
   assignConnector: "assign_connector_to_team",
   setRepo: "set_team_repository",
   createTask: "create_team_task",
+  tasks: "list_team_tasks",
+  assignSkill: "assign_skill_to_team",
 } as const;
-const READ_ONLY = new Set<string>([PRESIDENT_TOOLS.overview, PRESIDENT_TOOLS.repos]);
+const READ_ONLY = new Set<string>([PRESIDENT_TOOLS.overview, PRESIDENT_TOOLS.repos, PRESIDENT_TOOLS.tasks]);
 
 export function presidentToolNeedsApproval(name: string): boolean {
   return !READ_ONLY.has(name);
@@ -43,14 +48,17 @@ export function presidentTools(organizationId: string, userId: string): ToolSet 
   return {
     [PRESIDENT_TOOLS.overview]: dynamicTool({
       description:
-        "Muestra toda la organización: departamentos, equipos (miembros, categoría, conectores y repositorio de cada uno), todos los conectores y las cuentas de GitHub vinculadas. Úsalo antes de gestionar.",
+        "Muestra toda la organización: departamentos, equipos (miembros, categoría, conectores y repositorio de cada uno), skills y carga de trabajo, todos los conectores, la biblioteca de skills y las cuentas de GitHub vinculadas. Úsalo antes de gestionar.",
       inputSchema: z.object({}),
       execute: async () => {
-        const [departments, teams, connectors, installs] = await Promise.all([
+        const [departments, teams, connectors, installs, loads, skills, usage] = await Promise.all([
           listDepartments(organizationId),
           listTeams(organizationId),
           listConnectors(organizationId),
           listInstallations(organizationId),
+          teamLoads(organizationId),
+          listSkills(organizationId),
+          skillUsage(organizationId),
         ]);
         const depName = new Map(departments.map((d) => [d.id, d.name]));
         return {
@@ -64,9 +72,12 @@ export function presidentTools(organizationId: string, userId: string): ToolSet 
               connectors: connectors.filter((c) => c.teamIds.includes(t.id)).map((c) => c.name),
               repository: t.repoFullName,
               codeWorkspace: t.workspace,
+              skills: skills.filter((s) => usage.teams.some((u) => u.skillId === s.id && u.id === t.id)).map((s) => s.name),
+              load: { running: loads.find((l) => l.id === t.id)?.running ?? 0, queued: loads.find((l) => l.id === t.id)?.queued ?? 0, max: t.maxActiveTasks },
             })),
           ),
           connectors: connectors.map((c) => ({ id: c.id, name: c.name, status: c.status, teams: teams.filter((t) => c.teamIds.includes(t.id)).map((t) => t.name) })),
+          skills: skills.map((s) => ({ name: s.name, description: s.description })),
           githubAccounts: installs.map((i) => ({ installationId: i.installationId, account: i.accountLogin })),
         };
       },
@@ -149,6 +160,42 @@ export function presidentTools(organizationId: string, userId: string): ToolSet 
         return { error: "La GitHub App no tiene acceso a ese repositorio. Concédeselo en GitHub o usa list_github_repositories." };
       },
     }),
+    [PRESIDENT_TOOLS.tasks]: dynamicTool({
+      description: "Lista las tareas recientes de la organización (o de un equipo) con su estado, por qué están paradas y su resultado resumido.",
+      inputSchema: z.object({ teamId: z.string().max(100).optional().describe("Vacío = todos los equipos") }),
+      execute: async (input) => {
+        const { teamId } = input as { teamId?: string };
+        const rows = await db
+          .select({ id: task.id, title: task.title, team: team.name, status: task.status, priority: task.priority, parentTaskId: task.parentTaskId, error: task.error, result: task.result, createdAt: task.createdAt })
+          .from(task)
+          .innerJoin(team, eq(team.id, task.teamId))
+          .where(and(eq(task.organizationId, organizationId), teamId ? eq(task.teamId, teamId) : undefined))
+          .orderBy(desc(task.createdAt))
+          .limit(30);
+        return { tasks: rows.map((r) => ({ ...r, result: r.result ? digest(r.result, 600) : null })) };
+      },
+    }),
+    [PRESIDENT_TOOLS.assignSkill]: dynamicTool({
+      description: "Da (o quita) una skill de la biblioteca a un equipo de forma permanente: la tendrán todos sus miembros. Nombre exacto de office_overview.",
+      inputSchema: z.object({
+        skillName: z.string().min(1).max(64),
+        teamId: z.string().min(1).max(100),
+        remove: z.boolean().optional().describe("true para quitarla en vez de darla"),
+      }),
+      execute: async (input) => {
+        const { skillName, teamId, remove } = input as { skillName: string; teamId: string; remove?: boolean };
+        const t = await teamOf(organizationId, teamId);
+        const [s] = await db
+          .select({ id: skill.id, name: skill.name })
+          .from(skill)
+          .where(and(eq(skill.organizationId, organizationId), eq(skill.name, skillName)))
+          .limit(1);
+        if (!t || !s) return { error: "Equipo o skill no encontrados en esta organización." };
+        if (remove) await db.delete(teamSkill).where(and(eq(teamSkill.teamId, t.id), eq(teamSkill.skillId, s.id)));
+        else await db.insert(teamSkill).values({ teamId: t.id, skillId: s.id }).onConflictDoNothing();
+        return { ok: true, team: t.name, skill: s.name, action: remove ? "removed" : "assigned" };
+      },
+    }),
     [PRESIDENT_TOOLS.createTask]: dynamicTool({
       description:
         "Encarga una tarea a un equipo (el equipo la planifica y la ejecuta). El brief debe ser autosuficiente: objetivo, alcance, requisitos y criterios de aceptación. Asigna antes el conector o el repositorio que necesite.",
@@ -156,13 +203,14 @@ export function presidentTools(organizationId: string, userId: string): ToolSet 
         teamId: z.string().min(1).max(100),
         title: z.string().min(1).max(120),
         brief: z.string().min(1).max(20_000),
+        priority: z.enum(["urgent", "normal", "low"]).optional().describe("Turno en la cola del equipo; por defecto normal"),
       }),
       execute: async (input) => {
-        const { teamId, title, brief } = input as { teamId: string; title: string; brief: string };
+        const { teamId, title, brief, priority } = input as { teamId: string; title: string; brief: string; priority?: "urgent" | "normal" | "low" };
         const t = await teamOf(organizationId, teamId);
         if (!t) return { error: "Equipo no encontrado en esta organización." };
         try {
-          const taskId = await createTask(organizationId, t.id, userId, title, brief);
+          const taskId = await createTask(organizationId, t.id, userId, title, brief, { priority: priority === "urgent" ? 0 : priority === "low" ? 2 : 1 });
           return { ok: true, taskId, team: t.name, title };
         } catch (err) {
           if (isBudgetExceeded(err)) return { error: "Se alcanzó el límite mensual de gasto de la organización: no se pueden crear tareas hasta que un admin lo suba en Consumo." };
@@ -178,5 +226,7 @@ Tienes acceso a TODOS los conectores de la organización y herramientas de gesti
 - \`office_overview\`: el estado completo (equipos, miembros, conectores, repositorios, cuentas de GitHub).
 - \`list_github_repositories\`: los repositorios disponibles.
 - \`assign_connector_to_team\` y \`set_team_repository\`: dar a un equipo el conector o el repositorio que necesita para una tarea.
-- \`create_team_task\`: encargarle la tarea al equipo adecuado.
+- \`assign_skill_to_team\`: dar a un equipo una skill de la biblioteca.
+- \`create_team_task\`: encargarle la tarea al equipo adecuado, mirando su especialidad y su carga.
+- \`list_team_tasks\`: cómo van las tareas. Las de los equipos que diriges las revisas tú sola: plan, fallos y entrega.
 Para gestionar algo, consulta primero \`office_overview\`, asigna lo necesario y después crea la tarea con un brief completo. Explica al usuario qué has hecho.`;

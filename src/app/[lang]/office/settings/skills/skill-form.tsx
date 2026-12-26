@@ -17,14 +17,15 @@ description: Revisa cambios de código buscando errores y riesgos. Úsala al rev
 2. Señala errores con archivo y línea.
 `;
 
-export function SkillForm({ lang, t }: { lang: Locale; t: Dictionary["skills"] }) {
+/** `source`: SKILL.md de la skill que se está editando (guardar con el mismo `name` la actualiza). */
+export function SkillForm({ lang, t, source }: { lang: Locale; t: Dictionary["skills"]; source?: string }) {
   const [state, action, pending] = useActionState(saveSkillAction, initial);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const isError = state.status !== "idle" && state.status !== "saved";
 
   return (
     <form action={action} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-5">
-      <h2 className="font-medium">{t.add}</h2>
+      <h2 className="font-medium">{source ? t.editing : t.add}</h2>
       <input type="hidden" name="lang" value={lang} />
       <label className="flex flex-col gap-1 text-sm">
         {t.source}
@@ -33,6 +34,7 @@ export function SkillForm({ lang, t }: { lang: Locale; t: Dictionary["skills"] }
           name="source"
           required
           rows={12}
+          defaultValue={source}
           placeholder={EXAMPLE}
           spellCheck={false}
           aria-describedby="skill-hint"

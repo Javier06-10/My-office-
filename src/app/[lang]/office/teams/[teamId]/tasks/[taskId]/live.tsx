@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { asToolPart, BulkApprovals, ToolCall, type DecideOptions } from "@/components/tool-call";
 import type { Dictionary } from "@/i18n/dictionaries/es";
-import type { AgentState, OfficeEvent } from "@/lib/office/events";
+import type { AgentState, OfficeEvent, OfficeEventPayloads } from "@/lib/office/events";
 import { stepApprovalsAction } from "../../../actions";
 
 /**
@@ -18,11 +18,13 @@ export function LiveActivity({
   active,
   agentNames,
   t,
+  decisions,
 }: {
   taskId: string;
   active: boolean;
   agentNames: Record<string, string>;
   t: Dictionary["task"];
+  decisions: Dictionary["direction"]["actions"];
 }) {
   const router = useRouter();
   const [events, setEvents] = useState<OfficeEvent[]>([]);
@@ -63,6 +65,10 @@ export function LiveActivity({
         return `${name(e.agentId)} ${t.events.tool} ${(e.payload as { tool: string }).tool}`;
       case "step.output":
         return `${name(e.agentId)}: «${(e.payload as { preview: string }).preview}»`;
+      case "president.decision": {
+        const p = e.payload as OfficeEventPayloads["president.decision"];
+        return `${name(e.agentId)}: ${decisions[p.action]}. ${p.reason}`;
+      }
       case "task.status":
         return `— ${t.status[(e.payload as { status: keyof Dictionary["task"]["status"] }).status]}`;
       default:
